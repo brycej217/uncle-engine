@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 4.0)
 
+find_package(Vulkan REQUIRED)
+find_package(glfw3 CONFIG REQUIRED)
+find_package(glm CONFIG REQUIRED)
+
 add_executable(UncleEngine
     main.cpp
     entity.h
@@ -10,3 +14,8 @@ add_executable(UncleEngine
 )
 
 target_include_directories(UncleEngine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(UncleEngine PRIVATE 
+    Vulkan::Vulkan
+    glfw
+    glm::glm
+)
