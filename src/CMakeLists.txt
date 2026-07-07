@@ -6,11 +6,18 @@ find_package(glm CONFIG REQUIRED)
 
 add_executable(UncleEngine
     main.cpp
+    app.cpp 
+    device.cpp 
+    renderer.cpp 
+    app.h 
+    device.h 
+    renderer.h 
     entity.h
     component.h
     resource.h
     resource_handle.h
     resource_manager.h
+    utils.h
 )
 
 target_include_directories(UncleEngine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
