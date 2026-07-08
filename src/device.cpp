@@ -1,5 +1,6 @@
 #include <iostream>
 #include <array>
+#include <set>
 
 #include <GLFW/glfw3.h>
 
@@ -158,7 +159,6 @@ void Device::createInstance()
 }
 
 /*
-* Create logical device which encapsulates Vulkan application's session with physical hardware on machine.
 * Query and select best physical device on machine which implements Vulkan and supports required features/extensions.
 */
 void Device::selectPhysicalDevice()
@@ -177,10 +177,15 @@ void Device::selectPhysicalDevice()
 		vkGetPhysicalDeviceProperties2(gpu, &physicalDeviceProperties2);
 
 		// query available features (toggleable functionality the gpu can optionally do that might change driver code paths)
+		VkPhysicalDeviceVulkan13Features features13
+		{
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+			.pNext = nullptr // TODO: keep chaining up
+		};
 		VkPhysicalDeviceVulkan12Features features12
 		{
 			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
-			.pNext = nullptr, // TODO: keep chaining up
+			.pNext = &features13, 
 		};
 		VkPhysicalDeviceFeatures2 physicalDeviceFeatures2
 		{ 
@@ -243,14 +248,94 @@ void Device::selectPhysicalDevice()
 			std::cout << "Selected physical device: " << physicalDeviceProperties2.properties.deviceName << std::endl;
 
 			// store gpu information
-			m_physicalDeviceProperties =
+			m_physicalDeviceInfo =
 			{
 				.properties = physicalDeviceProperties2,
+				.features = physicalDeviceFeatures2,
+				.features12 = features12,
+				.features13 = features13,
+				.supportedExtensions = std::move(deviceExtensions),
+				.queueFamilyIndices = queueFamilyIndices,
 				.memoryProperties = memoryProperties,
 				.formatProperties = formatProperties
 			};
 			return;
 		}
+	}
+}
+
+/*
+* Create logical device which encapsulates Vulkan application's session with physical hardware on machine.
+*/
+void Device::createLogicalDevice()
+{
+	// request queues from queue families
+	QueueFamilyIndices& familyIndices = m_physicalDeviceInfo.queueFamilyIndices;
+	std::set<uint32_t> uniqueFamilyIndices = { familyIndices.graphics.value() }; // create set of integers representing all unique queue families (with graphics required)
+	// compute and transfer can be added optionally
+	if (familyIndices.compute.has_value())
+	{
+		uniqueFamilyIndices.insert(familyIndices.compute.value());
+	}
+	if (familyIndices.transfer.has_value())
+	{
+		uniqueFamilyIndices.insert(familyIndices.transfer.value());
+	}
+
+	std::vector<VkDeviceQueueCreateInfo> queueCreateInfos{};
+	float priority = 1.0f; // Vulkan spec states that drivers are free to ignore queue priority (utilize synchronization primitives instead)
+	for (uint32_t index : uniqueFamilyIndices)
+	{
+		queueCreateInfos.push_back(
+			{
+				.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+				.queueFamilyIndex = index,
+				.queueCount = 1, // for most applications we only need one queue
+				.pQueuePriorities = &priority // only one queue so no need for an array of queue priorities
+			}
+		);
+	}
+
+	// TODO: better checking
+	// enable requested features if they are supported
+	VkPhysicalDeviceFeatures2 enabledFeatures2
+	{
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+		.pNext = nullptr, // TODO: chain Vulkan 12, 13, etc. features
+		.features = 
+		{
+			.samplerAnisotropy = VK_TRUE // sharpens textures viewed at steep angles
+		}
+	};
+
+	// enable requested extensions if they are supported
+	std::vector<const char*> enabledDeviceExtensions = { VK_KHR_SWAPCHAIN_EXTENSION_NAME }; // required for swapchain functionality
+
+	// create logical device
+	VkDeviceCreateInfo deviceCreateInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+		.pNext = &enabledFeatures2,
+		.queueCreateInfoCount = static_cast<uint32_t>(queueCreateInfos.size()),
+		.pQueueCreateInfos = queueCreateInfos.data(),
+		.enabledLayerCount = 0, // deprecated, ignore
+		.ppEnabledLayerNames = nullptr, // deprecated, ignore
+		.enabledExtensionCount = static_cast<uint32_t>(enabledDeviceExtensions.size()),
+		.ppEnabledExtensionNames = enabledDeviceExtensions.data(),
+		.pEnabledFeatures = nullptr // must be null when using features2
+	};
+
+	VK_CHECK(vkCreateDevice(m_gpu, &deviceCreateInfo, nullptr, &m_device), "Failed to create logical device\n");
+
+	// retrieve queue handles from logical device
+	vkGetDeviceQueue(m_device, familyIndices.graphics.value(), 0, &m_graphicsQueue); // graphics queue is required
+	if (familyIndices.compute.has_value())
+	{
+		vkGetDeviceQueue(m_device, familyIndices.compute.value(), 0, &m_computeQueue);
+	}
+	if (familyIndices.transfer.has_value())
+	{
+		vkGetDeviceQueue(m_device, familyIndices.transfer.value(), 0, &m_transferQueue);
 	}
 }
 
