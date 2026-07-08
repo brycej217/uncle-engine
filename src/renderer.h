@@ -12,7 +12,7 @@ struct GLFWwindow;
 class Renderer
 {
 public:
-	void Init(GLFWwindow* window);
+	void Init(GLFWwindow* const window);
 
 private:
 	Instance m_instance;

@@ -8,7 +8,7 @@
 #include "instance.h"
 #include "utils.h"
 
-void Instance::Init(GLFWwindow* window)
+void Instance::Init(GLFWwindow* const window)
 {
 	createInstance();
 	createSurface(window);

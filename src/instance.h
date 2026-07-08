@@ -13,9 +13,10 @@ struct GLFWwindow;
 class Instance
 {
 public:
-	void Init(GLFWwindow* window);
+	void Init(GLFWwindow* const window);
 
 	const VkInstance GetInstance() const { return m_instance; }
+	const VkSurfaceKHR GetSurface() const { return m_surface; }
 
 private:
 	VkInstance m_instance = VK_NULL_HANDLE;

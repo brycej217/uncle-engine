@@ -6,22 +6,23 @@
 #include "instance.h"
 #include "utils.h"
 
-void Device::Init(Instance& instance)
+void Device::Init(const Instance& instance)
 {
-	selectPhysicalDevice(instance.GetInstance());
+	selectPhysicalDevice(instance);
 	createLogicalDevice();
 }
 
 /*
 * Query and select best physical device on machine which implements Vulkan and supports required features/extensions.
 */
-void Device::selectPhysicalDevice(VkInstance instance)
+void Device::selectPhysicalDevice(const Instance& instance)
 {
 	// enumerate physical devices exposed by ICD's
+	VkInstance vulkanInstance = instance.GetInstance();
 	uint32_t physicalDeviceCount = 0;
-	vkEnumeratePhysicalDevices(instance, &physicalDeviceCount, nullptr);
+	vkEnumeratePhysicalDevices(vulkanInstance, &physicalDeviceCount, nullptr);
 	std::vector<VkPhysicalDevice> physicalDevices(physicalDeviceCount);
-	vkEnumeratePhysicalDevices(instance, &physicalDeviceCount, physicalDevices.data());
+	vkEnumeratePhysicalDevices(vulkanInstance, &physicalDeviceCount, physicalDevices.data());
 
 	// query physical device properties, features, extensions, queue families, and determine best gpu
 	for (auto& gpu : physicalDevices)
@@ -113,6 +114,23 @@ void Device::selectPhysicalDevice(VkInstance instance)
 				.memoryProperties = memoryProperties,
 				.formatProperties = formatProperties
 			};
+
+			// store surface capabilities (extent, supported usage modes, etc.)
+			VkSurfaceKHR surface = instance.GetSurface();
+			vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_gpu, surface, &m_surfaceInfo.capabilities);
+
+			// store supported surface formats {format, color space}
+			uint32_t formatCount = 0;
+			vkGetPhysicalDeviceSurfaceFormatsKHR(m_gpu, surface, &formatCount, nullptr);
+			m_surfaceInfo.formats.resize(formatCount);
+			vkGetPhysicalDeviceSurfaceFormatsKHR(m_gpu, surface, &formatCount, m_surfaceInfo.formats.data());
+
+			// store supported present modes (FIFO, MAILBOX, IMMEDIATE)
+			uint32_t modeCount = 0;
+			vkGetPhysicalDeviceSurfacePresentModesKHR(m_gpu, surface, &modeCount, nullptr);
+			m_surfaceInfo.presentModes.resize(modeCount);
+			vkGetPhysicalDeviceSurfacePresentModesKHR(m_gpu, surface, &modeCount, m_surfaceInfo.presentModes.data());
+
 			return;
 		}
 	}
