@@ -1,17 +1,26 @@
 #pragma once
 
-#include <vector>
 #include <string>
+#include <vector>
 #include <optional>
 #include <algorithm>
 
 #include "vulkan/vulkan.h"
+
+class Instance;
 
 /*
 * Class abstracting interaction with GPU resource creation and state via Vulkan.
 */
 class Device
 {
+public:
+	void Init(Instance& instance);
+
+private:
+	/*
+	* Struct representing presence of queue families and their indices
+	*/
 	struct QueueFamilyIndices
 	{
 		std::optional<uint32_t> graphics;
@@ -20,6 +29,9 @@ class Device
 		std::optional<uint32_t> transfer;
 	};
 
+	/*
+	* Struct encapsulating all queried physical device information
+	*/
 	struct PhysicalDeviceInfo
 	{
 		VkPhysicalDeviceProperties2 properties;
@@ -43,12 +55,6 @@ class Device
 		}
 	};
 
-
-private:
-	VkInstance m_instance = VK_NULL_HANDLE;
-	VkDebugUtilsMessengerEXT m_debugMessenger = VK_NULL_HANDLE;
-	std::vector<std::string> m_supportedInstanceExtensions;
-
 	VkPhysicalDevice m_gpu;
 	PhysicalDeviceInfo m_physicalDeviceInfo;
 
@@ -57,20 +63,6 @@ private:
 	VkQueue m_computeQueue;
 	VkQueue m_transferQueue;
 
-public:
-	void Init() 
-	{ 
-		createInstance();
-		selectPhysicalDevice();
-		createLogicalDevice();
-	}
-
-private:
-	void createInstance();
-	void selectPhysicalDevice();
+	void selectPhysicalDevice(VkInstance instance);
 	void createLogicalDevice();
-
-	static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(
-		VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT type,
-		const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData, void* pUserData);
 };

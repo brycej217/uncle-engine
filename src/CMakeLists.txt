@@ -6,12 +6,16 @@ find_package(glm CONFIG REQUIRED)
 
 add_executable(UncleEngine
     main.cpp
-    app.cpp 
-    device.cpp 
-    renderer.cpp 
+    app.cpp
+    instance.cpp
+    device.cpp
+    renderer.cpp
+    swapchain.cpp
     app.h 
+    instance.h
     device.h 
     renderer.h 
+    swapchain.h
     entity.h
     component.h
     resource.h

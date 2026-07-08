@@ -12,11 +12,6 @@
 */
 class Entity
 {
-private:
-	std::string name;
-	bool active = true;
-	std::vector<std::unique_ptr<Component>> components;
-
 public:
 	Entity(const std::string& entityName) : name{ entityName } {}
 
@@ -25,6 +20,12 @@ public:
 	bool IsActive() const { return active; }
 	void SetActive(bool isActive) { active = isActive; }
 
+private:
+	std::string name;
+	bool active = true;
+	std::vector<std::unique_ptr<Component>> components;
+
+public:
 	// entity component calling functions
 	void Initialize()
 	{

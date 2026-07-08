@@ -4,10 +4,6 @@
 
 class Resource
 {
-private:
-	std::string resourceId;
-	bool loaded = false;
-
 public:
 	explicit Resource(const std::string& id) : resourceId{ id } {};
 	virtual ~Resource() = default;
@@ -16,6 +12,11 @@ public:
 	const std::string& GetId() const { return resourceId; }
 	bool IsLoaded() const { return loaded; }
 
+private:
+	std::string resourceId;
+	bool loaded = false;
+
+public:
 	// virtual interface for loading (allows us to set loaded state logic in central location)
 	bool Load()
 	{

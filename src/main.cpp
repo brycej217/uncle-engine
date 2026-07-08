@@ -1,7 +1,8 @@
-#include "device.h"
+#include "app.h"
 
 int main(int argc, char* argv[])
 {
-	Device device{};
-	device.Init();
+	App app{};
+	app.Init();
+	app.Run();
 }

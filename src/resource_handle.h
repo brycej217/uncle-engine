@@ -5,16 +5,17 @@ class ResourceManager;
 template <typename T>
 class ResourceHandle
 {
-private:
-	std::string resourceId;
-	ResourceManager* resourceManager;
-
 public:
 	ResourceHandle() : resourceManager(nullptr) {}
 	ResourceHandle(const std::string& id, ResourceManager* owner) : id{ resourceId }, resourceManager{ owner } {}
 
 	const std::string& GetId() const { return resourceId; }
 
+private:
+	std::string resourceId;
+	ResourceManager* resourceManager;
+
+public:
 	// retrieve resource from resource manager
 	T* Get() const
 	{
