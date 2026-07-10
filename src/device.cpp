@@ -2,6 +2,8 @@
 #include <vector>
 #include <set>
 
+#define VMA_IMPLEMENTATION // device.cpp will be vma implementation file TODO: move to extern file
+
 #include "device.h"
 #include "instance.h"
 #include "utils.h"
@@ -10,6 +12,7 @@ void Device::Init(const Instance& instance)
 {
 	selectPhysicalDevice(instance);
 	createLogicalDevice();
+	createAllocator(instance);
 }
 
 /*
@@ -18,7 +21,7 @@ void Device::Init(const Instance& instance)
 void Device::selectPhysicalDevice(const Instance& instance)
 {
 	// enumerate physical devices exposed by ICD's
-	VkInstance vulkanInstance = instance.GetInstance();
+	VkInstance vulkanInstance = instance.vk();
 	uint32_t physicalDeviceCount = 0;
 	vkEnumeratePhysicalDevices(vulkanInstance, &physicalDeviceCount, nullptr);
 	std::vector<VkPhysicalDevice> physicalDevices(physicalDeviceCount);
@@ -209,4 +212,49 @@ void Device::createLogicalDevice()
 	{
 		vkGetDeviceQueue(m_device, familyIndices.transfer.value(), 0, &m_transferQueue);
 	}
+}
+
+/*
+* Creates VMA allocator, responsible for managing a selection of memory pools and suballocating resources from them
+*/
+void Device::createAllocator(const Instance& instance)
+{
+	VmaAllocatorCreateInfo allocatorCreateInfo
+	{
+		.flags = 0, // no need for additional flag options for now
+		.physicalDevice = m_gpu,
+		.device = m_device,
+		.instance = instance.vk(),
+		.vulkanApiVersion = VK_API_VERSION_1_4
+	};
+	VK_CHECK(vmaCreateAllocator(&allocatorCreateInfo, &m_allocator), "Failed to create Vulkan Memory Allocator");
+}
+
+/*
+* Factory method for creating buffers
+*/
+Buffer Device::createBuffer(const BufferDesc& desc)
+{
+	VkBufferCreateInfo bufferCreateInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+		.size = desc.size,
+		.usage = desc.usage,
+		.sharingMode = VK_SHARING_MODE_EXCLUSIVE // only one queue will access this buffer at one time
+	};
+
+	VmaAllocationCreateInfo allocCreateInfo
+	{
+		.flags = desc.allocFlags,
+		.usage = VMA_MEMORY_USAGE_AUTO, // let VMA figure out best memory type for use case
+	};
+
+	VkBuffer handle = VK_NULL_HANDLE;
+	VmaAllocation allocation = nullptr;
+	VmaAllocationInfo allocationInfo{};
+
+	VK_CHECK(vmaCreateBuffer(m_allocator, &bufferCreateInfo, &allocCreateInfo, &handle, &allocation, &allocationInfo),
+		"Failed to create buffer");
+
+	return Buffer(m_allocator, handle, allocation, allocationInfo.size, allocationInfo.pMappedData);
 }

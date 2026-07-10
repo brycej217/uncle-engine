@@ -14,14 +14,6 @@ struct GLFWwindow;
 */
 class Swapchain
 {
-private:
-	struct SwapchainInfo
-	{
-		VkExtent2D extent;
-		VkSurfaceFormatKHR surfaceFormat;
-		VkPresentModeKHR presentMode;
-	};
-
 public:
 	void Init(GLFWwindow* const window, const Instance& instance, const Device& device);
 

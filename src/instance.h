@@ -15,7 +15,7 @@ class Instance
 public:
 	void Init(GLFWwindow* const window);
 
-	const VkInstance GetInstance() const { return m_instance; }
+	const VkInstance vk() const { return m_instance; }
 	const VkSurfaceKHR GetSurface() const { return m_surface; }
 
 private:
