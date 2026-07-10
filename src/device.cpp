@@ -13,6 +13,7 @@ void Device::Init(const Instance& instance)
 	selectPhysicalDevice(instance);
 	createLogicalDevice();
 	createAllocator(instance);
+	createTransferCommandPool();
 }
 
 /*
@@ -231,6 +232,61 @@ void Device::createAllocator(const Instance& instance)
 }
 
 /*
+* Creates transfer command pool (used for one-shot transfer operations like buffer and image copying)
+*/
+void Device::createTransferCommandPool()
+{
+	VkCommandPoolCreateInfo commandPoolCreateInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+		.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT, // command buffers allocated from pool will be short-lived (one-shot behavior)
+		.queueFamilyIndex = m_physicalDeviceInfo.queueFamilyIndices.transfer.value()
+	};
+
+	vkCreateCommandPool(m_device, &commandPoolCreateInfo, nullptr, &m_transferPool);
+}
+
+VkCommandBuffer Device::createCommandBuffer(bool begin)
+{
+	VkCommandBufferAllocateInfo commandBufferAllocateInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+		.commandPool = m_transferPool, // allocate from transfer command pool memory
+		.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, // will be directly submitted to queue
+		.commandBufferCount = 1
+	};
+
+	VkCommandBuffer commandBuffer;
+	vkAllocateCommandBuffers(m_device, &commandBufferAllocateInfo, &commandBuffer);
+
+	if (!begin) return commandBuffer;
+
+	VkCommandBufferBeginInfo beginInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+		.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT // hints that buffer will be submitted once then discarded
+	};
+	vkBeginCommandBuffer(commandBuffer, &beginInfo);
+	return commandBuffer;
+}
+
+// ends and submits command buffer TODO: batching
+void Device::endCommandBuffer(VkCommandBuffer commandBuffer)
+{
+	vkEndCommandBuffer(commandBuffer);
+
+	VkSubmitInfo submitInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+		.commandBufferCount = 1,
+		.pCommandBuffers = &commandBuffer
+	};
+	vkQueueSubmit(m_transferQueue, 1, &submitInfo, VK_NULL_HANDLE);
+	vkQueueWaitIdle(m_transferQueue); // block until done
+	vkFreeCommandBuffers(m_device, m_transferPool, 1, &commandBuffer); // free command buffer after usage (one-shot)
+}
+
+/*
 * Factory method for creating buffers
 */
 Buffer Device::createBuffer(const BufferDesc& desc)
@@ -257,4 +313,42 @@ Buffer Device::createBuffer(const BufferDesc& desc)
 		"Failed to create buffer");
 
 	return Buffer(m_allocator, handle, allocation, allocationInfo.size, allocationInfo.pMappedData);
+}
+
+Buffer Device::createBuffer(const BufferDesc& desc, void* data)
+{
+	if (!data) return Buffer{};
+
+	BufferDesc stagingBufferDesc // staging buffer must have exposed handle and be host writable
+	{
+		.size = desc.size,
+		.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+		.allocFlags = VMA_ALLOCATION_CREATE_MAPPED_BIT |
+			VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT
+	};
+	Buffer stagingBuffer = createBuffer(stagingBufferDesc);
+
+	// copy data into staging buffer
+	std::memcpy(stagingBuffer.map(), data, desc.size);
+
+	// create destination buffer
+	BufferDesc dstDesc = desc;
+	dstDesc.usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT; // append transfer destination usage to destination buffer
+	Buffer dstBuffer = createBuffer(dstDesc);
+	
+	// record and submit copy command
+	VkCommandBuffer commandBuffer = createCommandBuffer();
+
+	VkBufferCopy copyRegion // specifies what region of buffer to copy
+	{
+		.srcOffset = 0,
+		.dstOffset = 0,
+		.size = desc.size
+	};
+
+	vkCmdCopyBuffer(commandBuffer, stagingBuffer.vk(), dstBuffer.vk(), 1, &copyRegion);
+
+	endCommandBuffer(commandBuffer); // submit command buffer
+
+	return dstBuffer;
 }

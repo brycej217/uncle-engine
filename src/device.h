@@ -19,6 +19,14 @@ public:
 	const VkDevice& vk() const { return m_device; }
 	const SurfaceInfo& GetSurfaceInfo() const { return m_surfaceInfo; }
 
+	// command buffer creation and recording methods
+	VkCommandBuffer createCommandBuffer(bool begin = true);
+	void endCommandBuffer(VkCommandBuffer commandBuffer);
+
+	// resource creation factory functions
+	Buffer createBuffer(const BufferDesc& desc);
+	Buffer createBuffer(const BufferDesc& desc, void* data);
+
 private:
 	VkPhysicalDevice m_gpu;
 	PhysicalDeviceInfo m_physicalDeviceInfo;
@@ -30,11 +38,10 @@ private:
 	VkQueue m_transferQueue;
 
 	VmaAllocator m_allocator;
+	VkCommandPool m_transferPool;
 
 	void selectPhysicalDevice(const Instance& instance);
 	void createLogicalDevice();
 	void createAllocator(const Instance& instance);
-
-	// resource creation factory functions
-	Buffer createBuffer(const BufferDesc& desc);
+	void createTransferCommandPool();
 };

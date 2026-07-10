@@ -17,6 +17,10 @@ class Swapchain
 public:
 	void Init(GLFWwindow* const window, const Instance& instance, const Device& device);
 
+	// getter methods
+	VkSwapchainKHR const vk() { return m_swapchain; }
+	const SwapchainInfo& const getInfo() { return m_swapchainInfo; }
+
 private:
 	VkSwapchainKHR m_swapchain;
 	SwapchainInfo m_swapchainInfo;

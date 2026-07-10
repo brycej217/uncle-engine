@@ -2,10 +2,39 @@
 
 #include <string>
 #include <vector>
+#include <array>
 #include <optional>
 #include <algorithm>
 
 #include "vulkan/vulkan.h"
+#include "glm/glm.hpp"
+
+/*
+* Vertex struct
+*/
+struct Vertex
+{
+	glm::vec3 position;
+	glm::vec2 uv;
+
+	static const std::array<VkVertexInputAttributeDescription, 2>& getAttributes()
+	{
+		return 
+		{ { // double brace: array wraps C-style array, need brace initialization for std::array and C-style array (2)
+			{.location = 0, .binding = 0, .format = VK_FORMAT_R32G32B32_SFLOAT, .offset = offsetof(Vertex, position)},
+			{.location = 1, .binding = 0, .format = VK_FORMAT_R32G32_SFLOAT,    .offset = offsetof(Vertex, uv)}
+		} };
+	}
+};
+
+/*
+* Uniform per-draw data
+*/
+struct DrawUniforms
+{
+	glm::mat4 invView;
+	glm::mat4 invProj;
+};
 
 /*
 * Struct representing presence of queue families and their indices
