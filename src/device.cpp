@@ -174,10 +174,21 @@ void Device::createLogicalDevice()
 
 	// TODO: better checking
 	// enable requested features if they are supported
+	VkPhysicalDeviceVulkan13Features enabled13
+	{
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+		.pNext = nullptr,
+		.dynamicRendering = VK_TRUE, // TODO: actually use queries
+	};
+	VkPhysicalDeviceVulkan12Features enabled12
+	{
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+		.pNext = &enabled13,
+	};
 	VkPhysicalDeviceFeatures2 enabledFeatures2
 	{
 		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-		.pNext = nullptr, // TODO: chain Vulkan 12, 13, etc. features
+		.pNext = &enabled12,
 		.features = 
 		{
 			.samplerAnisotropy = VK_TRUE // sharpens textures viewed at steep angles

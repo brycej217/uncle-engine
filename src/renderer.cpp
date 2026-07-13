@@ -1,5 +1,7 @@
 #include "renderer.h"
 
+#include <filesystem>
+
 #include "utils.h"
 
 void Renderer::Init(GLFWwindow* const window)
@@ -8,7 +10,7 @@ void Renderer::Init(GLFWwindow* const window)
 	m_device.Init(m_instance);
 	m_swapchain.Init(window, m_instance, m_device);
 	createPipelineLayout();
-	//createPipeline();
+	createPipeline();
 	createRenderingResources();
 	createDescriptorSets();
 }
@@ -80,7 +82,34 @@ void Renderer::createPipelineLayout()
 */
 void Renderer::createPipeline()
 {
+	// SHADER MODULES
+	// create shader modules (objects wrapping glsl, hlsl, slang code to be converted to spv representation)
+	enum ShaderStages
+	{
+		VERTEX,
+		FRAGMENT
+	};
+	auto vertexModule = createShaderModule("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/vert.spv");
+	auto fragmentModule = createShaderModule("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/frag.spv");
 
+	// SHADER STAGE SETUP
+	// declares shader stage information (entry points, stages)
+	const char* entryPoint{ "main" };
+	std::array<VkPipelineShaderStageCreateInfo, 2> shaderStageCreateInfos
+	{ {
+		{
+			.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+			.stage = VK_SHADER_STAGE_VERTEX_BIT,
+			.module = vertexModule,
+			.pName = entryPoint
+		},
+		{
+			.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+			.stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+			.module = fragmentModule,
+			.pName = entryPoint
+		},
+	} };
 
 	// DYNAMIC STATE
 	// determines dynamic states (states not baked into pipeline but set at command buffer record time)
@@ -202,8 +231,8 @@ void Renderer::createPipeline()
 	{
 		.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
 		.pNext = &renderingAttachmentInfo, // dynamic rendering
-		.stageCount = 2, // vertex and fragment for now
-		.pStages = nullptr, // TODO: create stages (modules, etc)
+		.stageCount = static_cast<uint32_t>(shaderStageCreateInfos.size()),
+		.pStages = shaderStageCreateInfos.data(),
 		.pVertexInputState = &vertexInputState,
 		.pInputAssemblyState = &inputAssemblyState,
 		.pViewportState = &viewportState,
@@ -219,6 +248,10 @@ void Renderer::createPipeline()
 
 	VK_CHECK(vkCreateGraphicsPipelines(m_device.vk(), VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &m_geometryPipeline),
 		"Failed to create graphics pipeline");
+
+	// destroy shader modules
+	vkDestroyShaderModule(m_device.vk(), vertexModule, nullptr);
+	vkDestroyShaderModule(m_device.vk(), fragmentModule, nullptr);
 }
 
 void Renderer::createRenderingResources()
@@ -254,6 +287,11 @@ void Renderer::createRenderingResources()
 		.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
 		.commandBufferCount = 1
 	};
+	VkFenceCreateInfo fenceCreateInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+		.flags = VK_FENCE_CREATE_SIGNALED_BIT // allow fence to be used immediately
+	};
 	VkSemaphoreCreateInfo semaphoreCreateInfo{ .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
 
 	m_frames.resize(kFrames);
@@ -265,7 +303,8 @@ void Renderer::createRenderingResources()
 		commandBufferAllocInfo.commandPool = frame.commandPool;
 		vkAllocateCommandBuffers(m_device.vk(), &commandBufferAllocInfo, &frame.commandBuffer);
 
-		// create per-frame semaphores
+		// create per-frame semaphores and fences
+		vkCreateFence(m_device.vk(), &fenceCreateInfo, nullptr, &frame.fence);
 		vkCreateSemaphore(m_device.vk(), &semaphoreCreateInfo, nullptr, &frame.imageAcquiredSemaphore);
 	}
 
@@ -315,7 +354,7 @@ void Renderer::createDescriptorSets()
 /*
 * Conduct render loop (synchronization between CPU, GPU and presentation engine)
 */
-void Renderer::render()
+void Renderer::Render()
 {
 	Frame& frame = m_frames[m_currentFrame];
 	vkWaitForFences(m_device.vk(), 1, &frame.fence, VK_TRUE, UINT64_MAX); // wait until commands from frame slot are done executing before writing more to command buffer
@@ -324,24 +363,29 @@ void Renderer::render()
 	// acquire image from swapchain and signal frame's image acquired semaphore when acquired to signal that commands can begin executing
 	// in the meantime we will record a command buffer and have it wait until the image acquired semaphore has been signaled
 	uint32_t imageIndex;
-	vkAcquireNextImageKHR(m_device.vk(), m_swapchain.vk(), UINT64_MAX, frame.imageAcquiredSemaphore, nullptr, &imageIndex);
+	VkResult result = vkAcquireNextImageKHR(m_device.vk(), m_swapchain.vk(), UINT64_MAX, frame.imageAcquiredSemaphore, nullptr, &imageIndex);
+	VK_CHECK(result, "Failed to acquire image"); // TODO: check for resizing operations
 
+	vkResetCommandBuffer(frame.commandBuffer, 0);
 	beginCommandBuffer(frame.commandBuffer); // begin recording commands
 	execute(frame.commandBuffer, imageIndex);			// DRAW CALL COMMANDS
 	vkEndCommandBuffer(frame.commandBuffer); // stop recording commands
 
 	// submit commands to graphics queue
+	VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 	VkSubmitInfo submitInfo
 	{
 		.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
 		.waitSemaphoreCount = 1,
 		.pWaitSemaphores = &frame.imageAcquiredSemaphore, // wait until image has been acquired before beginning execution of commands
+		.pWaitDstStageMask = &waitStage, // where the gpu must stall to wait for semaphore (other work can continue)
 		.commandBufferCount = 1,
 		.pCommandBuffers = &frame.commandBuffer,
 		.signalSemaphoreCount = 1,
 		.pSignalSemaphores = &m_renderFinishedSemaphores[imageIndex] // signal that render has completed after executing all commands
 	};
-	vkQueueSubmit(m_device.GetGraphicsQueue(), 1, &submitInfo, frame.fence); // also signal frame fence when commands have finished executing
+	VK_CHECK(vkQueueSubmit(m_device.GetGraphicsQueue(), 1, &submitInfo, frame.fence), 
+		"Queue submission failed"); // also signal frame fence when commands have finished executing
 	
 	// submit to presentation engine (swapchain)
 	VkResult presentResult;
@@ -356,7 +400,8 @@ void Renderer::render()
 		.pResults = &presentResult
 	};
 
-	vkQueuePresentKHR(m_device.GetGraphicsQueue(), &presentInfo);
+	VK_CHECK(vkQueuePresentKHR(m_device.GetGraphicsQueue(), &presentInfo), 
+		"Presentation submission failed");
 	/*
 	 * NOTE: we need per image semaphores because each frame only knows when its commands have finished executing
 	 * not when presentation engine consumes signal. Let's say we have 2 frames and 3 images. Frame 0:
@@ -417,7 +462,7 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex)
 		.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
 		.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, // fill attachment with clear value before rendering begins
 		.storeOp = VK_ATTACHMENT_STORE_OP_STORE, // write rendered contents to memory for later usage (like for presentation)
-		.clearValue = {.color = {.float32 = { 0.1f, 0.1f, 0.1f, 1.0f } } },
+		.clearValue = {.color = {.float32 = { 0.0f, 0.0f, 0.0f, 1.0f } } },
 	};
 
 	VkRenderingInfo renderingInfo
@@ -445,4 +490,42 @@ void Renderer::beginCommandBuffer(VkCommandBuffer& cmd)
 		.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT // indicates that command buffer will be submitted once then reset in between submissions
 	};
 	vkBeginCommandBuffer(cmd, &beginInfo);
+}
+
+/*
+* Utility shader loading function (creates vkShaderModule from glsl file)
+*/
+VkShaderModule Renderer::createShaderModule(const std::string& prefix)
+{
+	// load shader from shader path
+	/*
+	* 	std::filesystem::path shaderPath =
+		std::filesystem::path("src") / "shaders" / (prefix + ".spv");
+	*/
+
+	// open file (start reading) 
+	std::ifstream file(prefix, std::ios::ate | std::ios::binary); // TODO: fix from hardcoded absolute path
+	if (!file.is_open())
+	{
+		throw std::runtime_error("Failed to open shader file");
+	}
+
+	// get file size information and populate buffer
+	size_t fileSize = static_cast<size_t>(file.tellg());
+	std::vector<char> buffer(fileSize);
+	file.seekg(0); // return to beggining of file for reading
+	file.read(buffer.data(), fileSize);
+
+	// create shader module
+	VkShaderModuleCreateInfo moduleCreateInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+		.codeSize = fileSize,
+		.pCode = reinterpret_cast<const uint32_t*>(buffer.data())
+	};
+
+	VkShaderModule module;
+	VK_CHECK(vkCreateShaderModule(m_device.vk(), &moduleCreateInfo, nullptr, &module), 
+		"Failed to create shader module");
+	return module;
 }

@@ -19,6 +19,7 @@ void App::Run()
 	while (!glfwWindowShouldClose(m_window))
 	{
 		glfwPollEvents();
+		m_renderer.Render();
 	}
 }
 

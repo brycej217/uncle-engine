@@ -23,6 +23,7 @@ class Renderer
 {
 public:
 	void Init(GLFWwindow* const window);
+	void Render(); // render loop function (synchronization draw calls)
 
 private:
 	// custom wrapper objects
@@ -51,20 +52,25 @@ private:
 	void createPipeline();
 	void createRenderingResources();
 	void createDescriptorSets();
-	void render(); // render loop function (synchronization draw calls)
 	void execute(VkCommandBuffer& cmd, uint32_t imageIndex); // draw call command recording
 
 	// command buffer recording methods
 	void beginCommandBuffer(VkCommandBuffer& cmd);
 
-	// debug debug debug
-	std::vector<Vertex> m_vertices
-	{
+	// utility methods
+	VkShaderModule createShaderModule(const std::string& prefix);
 
+	// debug values
+	std::vector<Vertex> m_vertices = 
+	{
+		{ { -0.5f,  0.5f, 0.0f }, { 1.0f, 0.0f, 0.0f } },
+		{ {  0.5f,  0.5f, 0.0f }, { 0.0f, 1.0f, 0.0f } },
+		{ {  0.0f, -0.5f, 0.0f }, { 0.0f, 0.0f, 1.0f } },
 	};
 
-	DrawUniforms m_uniforms
+	DrawUniforms m_uniforms = 
 	{
-
+		.invView = glm::mat4(1.0f),
+		.invProj = glm::mat4(1.0f),
 	};
 };
