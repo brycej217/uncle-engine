@@ -12,7 +12,7 @@ void Swapchain::Init(GLFWwindow* const window, const Instance& instance, const D
 /*
 * Creates swapchain object
 */
-void Swapchain::createSwapchain(GLFWwindow* const window, const Instance& instance, const Device& device)
+void Swapchain::createSwapchain(GLFWwindow* const window, const Instance& instance, const Device& device, VkSwapchainKHR oldSwapchain)
 {
 	// query surface capabilities to find optimal format and present mode
 	SurfaceInfo surfaceInfo = device.GetSurfaceInfo();
@@ -27,7 +27,7 @@ void Swapchain::createSwapchain(GLFWwindow* const window, const Instance& instan
 	const auto& capabilities = surfaceInfo.capabilities;
 	if (capabilities.currentExtent.width != std::numeric_limits<uint32_t>::max())
 	{
-		extent =capabilities.currentExtent;
+		extent = capabilities.currentExtent;
 	}
 	else
 	{
@@ -67,11 +67,17 @@ void Swapchain::createSwapchain(GLFWwindow* const window, const Instance& instan
 		.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, // window output should not be composited with overlapping windows
 		.presentMode = presentMode, // ideally MAILBOX but fallback to FIFO
 		.clipped = VK_TRUE, // pixels occluded by other windows will not be rendered
-		.oldSwapchain = VK_NULL_HANDLE // used when recreating swapchain (new swapchain can use old data)
+		.oldSwapchain = oldSwapchain // used when recreating swapchain (new swapchain can use old data)
 	};
 	
 	VK_CHECK(vkCreateSwapchainKHR(device.vk(), &swapchainCreateInfo, nullptr, &m_swapchain), 
 		"Failed to create swapchain");
+
+	// destroy old swapchain if it exists
+	if (oldSwapchain != VK_NULL_HANDLE)
+	{
+		vkDestroySwapchainKHR(device.vk(), oldSwapchain, nullptr); 
+	}
 
 	// retrieve swapchain images
 	uint32_t swapchainImageCount = 0;
@@ -111,4 +117,14 @@ void Swapchain::createSwapchain(GLFWwindow* const window, const Instance& instan
 		.presentMode = presentMode,
 		.imageCount = swapchainImageCount
 	};
+}
+
+void Swapchain::Resize(GLFWwindow* const window, Instance& instance, Device& device)
+{
+	vkDeviceWaitIdle(device.vk()); // wait until device is idle before recreating swapchain
+	for (auto& view : m_swapchainImageViews)
+	{
+		vkDestroyImageView(device.vk(), view, nullptr);
+	}
+	createSwapchain(window, instance, device, m_swapchain);
 }

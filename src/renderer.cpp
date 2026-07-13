@@ -6,6 +6,7 @@
 
 void Renderer::Init(GLFWwindow* const window)
 {
+	m_window = window; // TODO: replace with singleton
 	m_instance.Init(window);
 	m_device.Init(m_instance);
 	m_swapchain.Init(window, m_instance, m_device);
@@ -358,13 +359,19 @@ void Renderer::Render()
 {
 	Frame& frame = m_frames[m_currentFrame];
 	vkWaitForFences(m_device.vk(), 1, &frame.fence, VK_TRUE, UINT64_MAX); // wait until commands from frame slot are done executing before writing more to command buffer
-	vkResetFences(m_device.vk(), 1, &frame.fence); // consume wait and begin writing commands to frame command buffer
 
 	// acquire image from swapchain and signal frame's image acquired semaphore when acquired to signal that commands can begin executing
 	// in the meantime we will record a command buffer and have it wait until the image acquired semaphore has been signaled
 	uint32_t imageIndex;
 	VkResult result = vkAcquireNextImageKHR(m_device.vk(), m_swapchain.vk(), UINT64_MAX, frame.imageAcquiredSemaphore, nullptr, &imageIndex);
-	VK_CHECK(result, "Failed to acquire image"); // TODO: check for resizing operations
+	
+	// if swapchain is out of date recreate swapchain and return
+	if (result == VK_ERROR_OUT_OF_DATE_KHR)
+	{
+		m_swapchain.Resize(m_window, m_instance, m_device);
+		return;
+	}
+	vkResetFences(m_device.vk(), 1, &frame.fence); // consume wait and begin writing commands to frame command buffer
 
 	vkResetCommandBuffer(frame.commandBuffer, 0);
 	beginCommandBuffer(frame.commandBuffer); // begin recording commands
@@ -400,8 +407,11 @@ void Renderer::Render()
 		.pResults = &presentResult
 	};
 
-	VK_CHECK(vkQueuePresentKHR(m_device.GetGraphicsQueue(), &presentInfo), 
-		"Presentation submission failed");
+	result = vkQueuePresentKHR(m_device.GetGraphicsQueue(), &presentInfo);
+	if ((result == VK_SUBOPTIMAL_KHR) || (result == VK_ERROR_OUT_OF_DATE_KHR))
+	{
+		m_swapchain.Resize(m_window, m_instance, m_device);
+	}
 	/*
 	 * NOTE: we need per image semaphores because each frame only knows when its commands have finished executing
 	 * not when presentation engine consumes signal. Let's say we have 2 frames and 3 images. Frame 0:

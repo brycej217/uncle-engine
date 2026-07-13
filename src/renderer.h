@@ -26,6 +26,9 @@ public:
 	void Render(); // render loop function (synchronization draw calls)
 
 private:
+	// TODO: replace with singleton
+	GLFWwindow* m_window;
+
 	// custom wrapper objects
 	Instance m_instance;
 	Device m_device;
