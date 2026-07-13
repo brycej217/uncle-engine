@@ -8,6 +8,14 @@
 
 struct GLFWwindow;
 
+struct Frame
+{
+	VkCommandPool commandPool; // memory allocated for command buffers to be created
+	VkCommandBuffer commandBuffer;
+	VkFence fence; // signaled when commands have finished executing
+	VkSemaphore imageAcquiredSemaphore; // signaled when image has been successfully acquired from swapchain
+};
+
 /*
 * Class which encapsulates rendering functionality via Vulkan
 */
@@ -30,6 +38,12 @@ private:
 
 	VkPipeline m_geometryPipeline;
 
+	// per frame rendering objects
+	std::vector<Frame> m_frames;
+	std::vector<VkSemaphore> m_renderFinishedSemaphores;
+	uint32_t kFrames = 2;
+	uint32_t m_currentFrame = 0;
+
 	Buffer m_uniformBuffer;
 	Buffer m_vertexBuffer;
 
@@ -37,6 +51,11 @@ private:
 	void createPipeline();
 	void createRenderingResources();
 	void createDescriptorSets();
+	void render(); // render loop function (synchronization draw calls)
+	void execute(VkCommandBuffer& cmd, uint32_t imageIndex); // draw call command recording
+
+	// command buffer recording methods
+	void beginCommandBuffer(VkCommandBuffer& cmd);
 
 	// debug debug debug
 	std::vector<Vertex> m_vertices

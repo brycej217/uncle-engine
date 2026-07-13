@@ -18,8 +18,9 @@ public:
 	void Init(GLFWwindow* const window, const Instance& instance, const Device& device);
 
 	// getter methods
-	VkSwapchainKHR const vk() { return m_swapchain; }
-	const SwapchainInfo& const getInfo() { return m_swapchainInfo; }
+	const VkSwapchainKHR& const vk() { return m_swapchain; }
+	const SwapchainInfo& const GetInfo() { return m_swapchainInfo; }
+	const VkImageView& const GetImage(uint32_t index) { return m_swapchainImageViews[index]; }
 
 private:
 	VkSwapchainKHR m_swapchain;

@@ -16,9 +16,12 @@ class Device
 public:
 	void Init(const Instance& instance);
 
+	// getter methods
 	const VkDevice& vk() const { return m_device; }
 	const SurfaceInfo& GetSurfaceInfo() const { return m_surfaceInfo; }
-
+	const PhysicalDeviceInfo& GetPhysicalDeviceInfo() const { return m_physicalDeviceInfo; }
+	VkQueue GetGraphicsQueue() const { return m_graphicsQueue; }
+	
 	// command buffer creation and recording methods
 	VkCommandBuffer createCommandBuffer(bool begin = true);
 	void endCommandBuffer(VkCommandBuffer commandBuffer);

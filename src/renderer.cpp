@@ -28,7 +28,7 @@ void Renderer::createPipelineLayout()
 	VkDescriptorPoolCreateInfo descriptorPoolCreateInfo
 	{
 		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-		.maxSets = 1, // specifies that across all C sets there can be N descriptors
+		.maxSets = 1, // specifies that across all maxSets sets there can be N descriptors
 		.poolSizeCount = static_cast<uint32_t>(descriptorPoolSizes.size()),
 		.pPoolSizes = descriptorPoolSizes.data()
 	};
@@ -194,7 +194,7 @@ void Renderer::createPipeline()
 	{
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
 		.colorAttachmentCount = 1,
-		.pColorAttachmentFormats = &m_swapchain.getInfo().surfaceFormat.format,
+		.pColorAttachmentFormats = &m_swapchain.GetInfo().surfaceFormat.format,
 		.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT, // TODO: query swapchain
 	};
 
@@ -223,6 +223,7 @@ void Renderer::createPipeline()
 
 void Renderer::createRenderingResources()
 {
+	// create resources to be rendered
 	BufferDesc uniformBufferDesc
 	{
 		.size = sizeof(DrawUniforms),
@@ -239,6 +240,41 @@ void Renderer::createRenderingResources()
 
 	m_uniformBuffer = m_device.createBuffer(uniformBufferDesc, &m_uniforms);
 	m_vertexBuffer = m_device.createBuffer(vertexBufferDesc, m_vertices.data());
+
+	// create render loop execution and synchronization objects
+	VkCommandPoolCreateInfo commandPoolInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+		.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, // indicates that command buffers allocated from pool will be reset
+		.queueFamilyIndex = m_device.GetPhysicalDeviceInfo().queueFamilyIndices.graphics.value(),
+	};
+	VkCommandBufferAllocateInfo commandBufferAllocInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+		.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+		.commandBufferCount = 1
+	};
+	VkSemaphoreCreateInfo semaphoreCreateInfo{ .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
+
+	m_frames.resize(kFrames);
+	for (uint32_t i = 0; i < kFrames; ++i)
+	{
+		// create per frame command pools and allocate command buffers
+		Frame& frame = m_frames[i];
+		vkCreateCommandPool(m_device.vk(), &commandPoolInfo, nullptr, &frame.commandPool);
+		commandBufferAllocInfo.commandPool = frame.commandPool;
+		vkAllocateCommandBuffers(m_device.vk(), &commandBufferAllocInfo, &frame.commandBuffer);
+
+		// create per-frame semaphores
+		vkCreateSemaphore(m_device.vk(), &semaphoreCreateInfo, nullptr, &frame.imageAcquiredSemaphore);
+	}
+
+	m_renderFinishedSemaphores.resize(m_swapchain.GetInfo().imageCount);
+	for (uint32_t i = 0; i < m_swapchain.GetInfo().imageCount; ++i)
+	{
+		// create per-image render finished semaphores
+		vkCreateSemaphore(m_device.vk(), &semaphoreCreateInfo, nullptr, &m_renderFinishedSemaphores[i]);
+	}
 }
 
 void Renderer::createDescriptorSets()
@@ -274,4 +310,139 @@ void Renderer::createDescriptorSets()
 		.pBufferInfo = &bufferInfo
 	};
 	vkUpdateDescriptorSets(m_device.vk(), 1, &write, 0, nullptr);
+}
+
+/*
+* Conduct render loop (synchronization between CPU, GPU and presentation engine)
+*/
+void Renderer::render()
+{
+	Frame& frame = m_frames[m_currentFrame];
+	vkWaitForFences(m_device.vk(), 1, &frame.fence, VK_TRUE, UINT64_MAX); // wait until commands from frame slot are done executing before writing more to command buffer
+	vkResetFences(m_device.vk(), 1, &frame.fence); // consume wait and begin writing commands to frame command buffer
+
+	// acquire image from swapchain and signal frame's image acquired semaphore when acquired to signal that commands can begin executing
+	// in the meantime we will record a command buffer and have it wait until the image acquired semaphore has been signaled
+	uint32_t imageIndex;
+	vkAcquireNextImageKHR(m_device.vk(), m_swapchain.vk(), UINT64_MAX, frame.imageAcquiredSemaphore, nullptr, &imageIndex);
+
+	beginCommandBuffer(frame.commandBuffer); // begin recording commands
+	execute(frame.commandBuffer, imageIndex);			// DRAW CALL COMMANDS
+	vkEndCommandBuffer(frame.commandBuffer); // stop recording commands
+
+	// submit commands to graphics queue
+	VkSubmitInfo submitInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+		.waitSemaphoreCount = 1,
+		.pWaitSemaphores = &frame.imageAcquiredSemaphore, // wait until image has been acquired before beginning execution of commands
+		.commandBufferCount = 1,
+		.pCommandBuffers = &frame.commandBuffer,
+		.signalSemaphoreCount = 1,
+		.pSignalSemaphores = &m_renderFinishedSemaphores[imageIndex] // signal that render has completed after executing all commands
+	};
+	vkQueueSubmit(m_device.GetGraphicsQueue(), 1, &submitInfo, frame.fence); // also signal frame fence when commands have finished executing
+	
+	// submit to presentation engine (swapchain)
+	VkResult presentResult;
+	VkPresentInfoKHR presentInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+		.waitSemaphoreCount = 1,
+		.pWaitSemaphores = &m_renderFinishedSemaphores[imageIndex], // wait until render has been completed before presenting
+		.swapchainCount = 1,
+		.pSwapchains = &m_swapchain.vk(),
+		.pImageIndices = &imageIndex,
+		.pResults = &presentResult
+	};
+
+	vkQueuePresentKHR(m_device.GetGraphicsQueue(), &presentInfo);
+	/*
+	 * NOTE: we need per image semaphores because each frame only knows when its commands have finished executing
+	 * not when presentation engine consumes signal. Let's say we have 2 frames and 3 images. Frame 0:
+	 * acquires image 0 and signals semaphore[0], presentation engine waits on semaphore[0]. Then Frame 2: acquires
+	 * image 2 and signals semaphore[0]. But there is no guarantee that the presentation engine has consumed semaphore[0],
+	 * and we can't signal a semaphore in a signaled state, leading to an error. With per image semaphores, the fact that
+	 * we get an index means that we know that the semaphore[imageIndex] is valid and can be signaled again, otherwise we have no
+	 * guarantee.
+	 */
+
+	// increment frame
+	m_currentFrame = (m_currentFrame + 1) % kFrames;
+}
+
+/*
+* Fill command buffer with rendering commands
+*/
+void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex)
+{
+	// bind pipeline (signals to GPU that it can expect certain inputs so it can prepare/optimize)
+	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_geometryPipeline);
+	
+	// set dynamic state (viewport and scissor)
+	VkExtent2D extent = m_swapchain.GetInfo().extent;
+	VkViewport viewport
+	{
+		.x = 0.0f,
+		.y = 0.0f,
+		.width = static_cast<float>(extent.width),
+		.height = static_cast<float>(extent.height),
+		.minDepth = 0.0f,
+		.maxDepth = 1.0f
+	};
+	vkCmdSetViewport(cmd, 0, 1, &viewport);
+
+	VkRect2D scissor // area within viewport to actually write pixels within
+	{
+		.offset = {0, 0},
+		.extent = extent,
+	};
+	vkCmdSetScissor(cmd, 0, 1, &scissor);
+
+	// describe which specific resources will implement the descriptor set layout interface
+	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_geometryPipelineLayout,
+		0, 1, &m_descriptorSet, 0, nullptr);
+
+	// bind specific vertex buffer for this draw
+	VkDeviceSize offset = 0;
+	vkCmdBindVertexBuffers(cmd, 0, 1, &m_vertexBuffer.vk(), &offset);
+
+	// begin dynamic rendering (describe rendering attachments at draw time)
+	VkImageView imageView = m_swapchain.GetImage(imageIndex);
+
+	VkRenderingAttachmentInfo attachmentInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+		.imageView = imageView,
+		.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+		.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, // fill attachment with clear value before rendering begins
+		.storeOp = VK_ATTACHMENT_STORE_OP_STORE, // write rendered contents to memory for later usage (like for presentation)
+		.clearValue = {.color = {.float32 = { 0.1f, 0.1f, 0.1f, 1.0f } } },
+	};
+
+	VkRenderingInfo renderingInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+		.renderArea = {.offset = { 0, 0 }, .extent = extent },
+		.layerCount = 1,
+		.colorAttachmentCount = 1,
+		.pColorAttachments = &attachmentInfo,
+	};
+	vkCmdBeginRendering(cmd, &renderingInfo);
+
+	// draw vertices
+	vkCmdDraw(cmd, m_vertices.size(), 1, 0, 0);
+
+	// end rendering commands
+	vkCmdEndRendering(cmd);
+}
+
+void Renderer::beginCommandBuffer(VkCommandBuffer& cmd)
+{
+	VkCommandBufferBeginInfo beginInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+		.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT // indicates that command buffer will be submitted once then reset in between submissions
+	};
+	vkBeginCommandBuffer(cmd, &beginInfo);
 }

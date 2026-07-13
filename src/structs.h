@@ -119,4 +119,5 @@ struct SwapchainInfo
 	VkExtent2D extent;
 	VkSurfaceFormatKHR surfaceFormat;
 	VkPresentModeKHR presentMode;
+	uint32_t imageCount;
 };

@@ -52,8 +52,8 @@ public:
 	}
 
 	// helper get functions
-	VkBuffer vk() const { return m_handle; }
-	VkDeviceSize size() const { return m_size; }
+	VkBuffer& vk() const { return m_handle; }
+	VkDeviceSize& size() const { return m_size; }
 	void* map() const { return m_mapped; }
 
 	~Buffer() { reset(); }

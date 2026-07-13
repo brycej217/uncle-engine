@@ -73,14 +73,6 @@ void Swapchain::createSwapchain(GLFWwindow* const window, const Instance& instan
 	VK_CHECK(vkCreateSwapchainKHR(device.vk(), &swapchainCreateInfo, nullptr, &m_swapchain), 
 		"Failed to create swapchain");
 
-	// store swapchain information for later use
-	m_swapchainInfo =
-	{
-		.extent = extent,
-		.surfaceFormat = surfaceFormat,
-		.presentMode = presentMode
-	};
-
 	// retrieve swapchain images
 	uint32_t swapchainImageCount = 0;
 	vkGetSwapchainImagesKHR(device.vk(), m_swapchain, &swapchainImageCount, nullptr);
@@ -110,4 +102,13 @@ void Swapchain::createSwapchain(GLFWwindow* const window, const Instance& instan
 		VK_CHECK(vkCreateImageView(device.vk(), &imageViewCreateInfo, nullptr, &m_swapchainImageViews[i]),
 			"Failed to create image view");
 	}
+
+	// store swapchain information for later use
+	m_swapchainInfo =
+	{
+		.extent = extent,
+		.surfaceFormat = surfaceFormat,
+		.presentMode = presentMode,
+		.imageCount = swapchainImageCount
+	};
 }
