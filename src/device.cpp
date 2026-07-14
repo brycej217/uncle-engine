@@ -2,8 +2,6 @@
 #include <vector>
 #include <set>
 
-#define VMA_IMPLEMENTATION // device.cpp will be vma implementation file TODO: move to extern file
-
 #include "device.h"
 #include "instance.h"
 #include "utils.h"

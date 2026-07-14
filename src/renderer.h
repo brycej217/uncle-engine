@@ -24,6 +24,8 @@ class Renderer
 public:
 	void Init(GLFWwindow* const window);
 	void Render(); // render loop function (synchronization draw calls)
+	void Update(float deltaTime);
+	void createMeshResources(std::vector<Mesh>& meshes);
 
 private:
 	// TODO: replace with singleton
@@ -47,33 +49,40 @@ private:
 	std::vector<VkSemaphore> m_renderFinishedSemaphores;
 	uint32_t kFrames = 2;
 	uint32_t m_currentFrame = 0;
+	float m_time = 0;
+	
+	std::vector<Mesh> m_meshes;
+	uint32_t m_numMeshes;
+	std::vector<Buffer> m_vertexBuffers;
+	std::vector<Buffer> m_indexBuffers;
 
 	Buffer m_uniformBuffer;
-	Buffer m_vertexBuffer;
 
 	void createPipelineLayout();
 	void createPipeline();
 	void createRenderingResources();
 	void createDescriptorSets();
-	void execute(VkCommandBuffer& cmd, uint32_t imageIndex); // draw call command recording
+	void execute(VkCommandBuffer& cmd, uint32_t imageIndex, Buffer& vertexBuffer, Buffer& indexBuffer, uint32_t indexCount); // draw call command recording
 
 	// command buffer recording methods
 	void beginCommandBuffer(VkCommandBuffer& cmd);
+
+	// update methods
+	void updateUniforms(float deltaTime);
 
 	// utility methods
 	VkShaderModule createShaderModule(const std::string& prefix);
 
 	// debug values
-	std::vector<Vertex> m_vertices = 
-	{
-		{ { -0.5f,  0.5f, 0.0f }, { 1.0f, 0.0f, 0.0f } },
-		{ {  0.5f,  0.5f, 0.0f }, { 0.0f, 1.0f, 0.0f } },
-		{ {  0.0f, -0.5f, 0.0f }, { 0.0f, 0.0f, 1.0f } },
-	};
+	std::vector<Vertex> m_vertices = {
+		// Triangle 1: bottom-left, bottom-right, top-right
+		{ { -1.0f, -1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f } },   // bottom-left,  red
+		{ {  1.0f, -1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f } },   // bottom-right, green
+		{ {  1.0f,  1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } },   // top-right,    blue
 
-	DrawUniforms m_uniforms = 
-	{
-		.invView = glm::mat4(1.0f),
-		.invProj = glm::mat4(1.0f),
+		// Triangle 2: bottom-left, top-right, top-left
+		{ { -1.0f, -1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f } },   // bottom-left,  red
+		{ {  1.0f,  1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } },   // top-right,    blue
+		{ { -1.0f,  1.0f, 0.0f }, { 1.0f, 1.0f, 0.0f } },   // top-left,     yellow
 	};
 };

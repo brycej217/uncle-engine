@@ -1,5 +1,7 @@
 #include <GLFW/glfw3.h>
 
+#include <chrono>
+
 #include "app.h"
 
 /*
@@ -8,7 +10,10 @@
 void App::Init()
 {
 	createWindow(WINDOW_WIDTH, WINDOW_HEIGHT);
+	m_scene.Init();
+	m_scene.LoadScene("C:/Users/bryce/OneDrive/Desktop/Assets/StanfordDragon.glb");
 	m_renderer.Init(m_window);
+	m_renderer.createMeshResources(m_scene.GetMeshes());
 }
 
 /*
@@ -16,9 +21,17 @@ void App::Init()
 */
 void App::Run()
 {
+	auto previousTime = std::chrono::steady_clock::now();
+
 	while (!glfwWindowShouldClose(m_window))
 	{
+		auto currentTime = std::chrono::steady_clock::now();
+		std::chrono::duration<float> deltaDuration = currentTime - previousTime;
+		float deltaTime = deltaDuration.count();
+		previousTime = currentTime;
+
 		glfwPollEvents();
+		m_renderer.Update(deltaTime);
 		m_renderer.Render();
 	}
 }

@@ -4,6 +4,8 @@ find_package(Vulkan REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 find_package(VulkanMemoryAllocator CONFIG REQUIRED)
+find_package(Stb REQUIRED)
+find_path(TINYGLTF_INCLUDE_DIR NAMES tiny_gltf.h)
 
 add_executable(UncleEngine
     main.cpp
@@ -12,6 +14,8 @@ add_executable(UncleEngine
     device.cpp
     renderer.cpp
     swapchain.cpp
+    external.cpp
+    scene.cpp
     app.h 
     instance.h
     device.h 
@@ -25,6 +29,7 @@ add_executable(UncleEngine
     utils.h
     structs.h
     buffer.h
+    scene.h
 )
 
 target_include_directories(UncleEngine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -33,4 +38,9 @@ target_link_libraries(UncleEngine PRIVATE
     glfw
     glm::glm
     GPUOpen::VulkanMemoryAllocator
+)
+
+target_include_directories(UncleEngine PRIVATE
+    ${Stb_INCLUDE_DIR}
+    ${TINYGLTF_INCLUDE_DIR}
 )

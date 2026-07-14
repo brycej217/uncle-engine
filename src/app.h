@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "renderer.h"
+#include "scene.h"
 
 struct GLFWwindow;
 
@@ -21,6 +22,7 @@ public:
 
 private:
 	GLFWwindow* m_window = nullptr;
+	Scene m_scene;
 	Renderer m_renderer;
 
 	void createWindow(uint32_t width, uint32_t height);

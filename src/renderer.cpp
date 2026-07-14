@@ -1,6 +1,8 @@
 #include "renderer.h"
 
 #include <filesystem>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include "utils.h"
 
@@ -14,6 +16,71 @@ void Renderer::Init(GLFWwindow* const window)
 	createPipeline();
 	createRenderingResources();
 	createDescriptorSets();
+}
+
+void Renderer::Update(float deltaTime)
+{
+	updateUniforms(deltaTime);
+}
+
+void Renderer::createMeshResources(std::vector<Mesh>& meshes)
+{
+	m_numMeshes = meshes.size();
+	m_vertexBuffers.resize(meshes.size());
+	m_indexBuffers.resize(meshes.size());
+
+	for (uint32_t i = 0; i < meshes.size(); ++i)
+	{
+		BufferDesc vertexBufferDesc
+		{
+			.size = sizeof(Vertex) * meshes[i].vertices.size(),
+			.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+			.allocFlags = 0,
+		};
+		m_vertexBuffers[i] = m_device.createBuffer(vertexBufferDesc, meshes[i].vertices.data());
+
+		BufferDesc indexBufferDesc
+		{
+			.size = sizeof(uint32_t) * meshes[i].indices.size(),
+			.usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+			.allocFlags = 0,
+		};
+		m_indexBuffers[i] = m_device.createBuffer(indexBufferDesc, meshes[i].indices.data());
+	}
+
+	m_meshes = std::move(meshes);
+}
+
+void Renderer::updateUniforms(float deltaTime)
+{
+	m_time += deltaTime;
+
+	glm::mat4 view = glm::lookAt(
+		glm::vec3(100.0, 100.0f, 100.0f), // eye
+		glm::vec3(0.0f, 0.0f, 0.0f), // look-at
+		glm::vec3(0.0f, 0.0f, 1.0f)  // up
+	);
+
+	view = glm::rotate(view, m_time * glm::radians(45.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+	
+	VkExtent2D extent = m_swapchain.GetInfo().extent;
+	float aspect = static_cast<float>(extent.width) / static_cast<float>(extent.height);
+	glm::mat4 proj = glm::perspective(
+		glm::radians(45.0f),
+		aspect,
+		0.1f,
+		1000.0f
+	);
+	proj[1][1] *= -1.0f;
+
+	DrawUniforms uniforms
+	{
+		.view = view,
+		.proj = proj
+	};
+
+	// update with memcpy
+	m_uniformBuffer.write(&uniforms, sizeof(DrawUniforms));
 }
 
 /*
@@ -261,19 +328,12 @@ void Renderer::createRenderingResources()
 	BufferDesc uniformBufferDesc
 	{
 		.size = sizeof(DrawUniforms),
-		.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-		.allocFlags = 0
+		.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+		.allocFlags = VMA_ALLOCATION_CREATE_MAPPED_BIT |
+			VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT
 	};
 
-	BufferDesc vertexBufferDesc
-	{
-		.size = sizeof(Vertex) * m_vertices.size(),
-		.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-		.allocFlags = 0
-	};
-
-	m_uniformBuffer = m_device.createBuffer(uniformBufferDesc, &m_uniforms);
-	m_vertexBuffer = m_device.createBuffer(vertexBufferDesc, m_vertices.data());
+	m_uniformBuffer = m_device.createBuffer(uniformBufferDesc); // create empty uniform buffer to be updated each render loop pass
 
 	// create render loop execution and synchronization objects
 	VkCommandPoolCreateInfo commandPoolInfo
@@ -375,7 +435,12 @@ void Renderer::Render()
 
 	vkResetCommandBuffer(frame.commandBuffer, 0);
 	beginCommandBuffer(frame.commandBuffer); // begin recording commands
-	execute(frame.commandBuffer, imageIndex);			// DRAW CALL COMMANDS
+
+	for (uint32_t i = 0; i < m_numMeshes; ++i)
+	{
+		execute(frame.commandBuffer, imageIndex, m_vertexBuffers[i], m_indexBuffers[i], m_meshes[i].indexCount); // DRAW CALL COMMANDS
+	}
+
 	vkEndCommandBuffer(frame.commandBuffer); // stop recording commands
 
 	// submit commands to graphics queue
@@ -429,7 +494,7 @@ void Renderer::Render()
 /*
 * Fill command buffer with rendering commands
 */
-void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex)
+void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, Buffer& vertexBuffer, Buffer& indexBuffer, uint32_t indexCount)
 {
 	// bind pipeline (signals to GPU that it can expect certain inputs so it can prepare/optimize)
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_geometryPipeline);
@@ -460,7 +525,8 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex)
 
 	// bind specific vertex buffer for this draw
 	VkDeviceSize offset = 0;
-	vkCmdBindVertexBuffers(cmd, 0, 1, &m_vertexBuffer.vk(), &offset);
+	vkCmdBindVertexBuffers(cmd, 0, 1, &vertexBuffer.vk(), &offset);
+	vkCmdBindIndexBuffer(cmd, indexBuffer.vk(), offset, VK_INDEX_TYPE_UINT32);
 
 	// fetch swapchain image 
 	VkImage image = m_swapchain.GetImage(imageIndex);
@@ -510,7 +576,7 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex)
 	vkCmdBeginRendering(cmd, &renderingInfo);
 
 	// draw vertices
-	vkCmdDraw(cmd, m_vertices.size(), 1, 0, 0);
+	vkCmdDrawIndexed(cmd, indexCount, 1, 0, 0, 0);
 
 	// end rendering commands
 	vkCmdEndRendering(cmd);

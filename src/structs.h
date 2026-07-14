@@ -16,15 +16,24 @@ struct Vertex
 {
 	glm::vec3 position;
 	glm::vec3 color;
+	glm::vec2 uv;
 
-	static const std::array<VkVertexInputAttributeDescription, 2> getAttributes()
+	static const std::array<VkVertexInputAttributeDescription, 3> getAttributes()
 	{
 		return 
 		{ { // double brace: array wraps C-style array, need brace initialization for std::array and C-style array (2)
 			{.location = 0, .binding = 0, .format = VK_FORMAT_R32G32B32_SFLOAT, .offset = offsetof(Vertex, position)},
-			{.location = 1, .binding = 0, .format = VK_FORMAT_R32G32B32_SFLOAT, .offset = offsetof(Vertex, color)}
+			{.location = 1, .binding = 0, .format = VK_FORMAT_R32G32B32_SFLOAT, .offset = offsetof(Vertex, color)},
+			{.location = 2, .binding = 0, .format = VK_FORMAT_R32G32_SFLOAT, .offset = offsetof(Vertex, uv)}
 		} };
 	}
+};
+
+struct Mesh
+{
+	std::vector<Vertex> vertices;
+	std::vector<uint32_t> indices;
+	uint32_t indexCount;
 };
 
 /*
@@ -32,8 +41,8 @@ struct Vertex
 */
 struct DrawUniforms
 {
-	glm::mat4 invView;
-	glm::mat4 invProj;
+	glm::mat4 view;
+	glm::mat4 proj;
 };
 
 /*

@@ -1,0 +1,141 @@
+#include "scene.h"
+
+#include <filesystem>
+#include <iostream>
+
+#include <tiny_gltf.h>
+
+void Scene::Init()
+{
+
+}
+
+/*
+* Method which populates scene data as collection of mesh structs
+*/
+void Scene::LoadScene(const std::string& scenePath)
+{
+    // declare gltf loader and scene representation to be parsed
+	tinygltf::Model model;
+	tinygltf::TinyGLTF loader;
+	std::string err, warn;
+
+    // attempt to load glb file and catch warnings and errors
+	bool res = loader.LoadBinaryFromFile(&model, &err, &warn, scenePath);
+    if (!warn.empty())
+    {
+        std::cout << "glTF warning: " << warn << std::endl;
+    }
+    if (!err.empty())
+    {
+        std::cout << "glTF error: " << err << std::endl;
+    }
+    if (!res)
+    {
+        throw std::runtime_error("Failed to load glTF model");
+    }
+
+    // process all meshes
+    for (const auto& mesh : model.meshes)
+    {
+        Mesh newMesh{};
+        std::vector<Vertex> vertices;
+        std::vector<uint32_t> indices;
+        for (const auto& primitive : mesh.primitives)
+        {
+            // get indices
+            const tinygltf::Accessor& indexAccessor = model.accessors[primitive.indices];
+            const tinygltf::BufferView& indexBufferView = model.bufferViews[indexAccessor.bufferView];
+            const tinygltf::Buffer& indexBuffer = model.buffers[indexBufferView.buffer];
+        
+            // get positions
+            const tinygltf::Accessor& posAccessor = model.accessors[primitive.attributes.at("POSITION")];
+            const tinygltf::BufferView& posBufferView = model.bufferViews[posAccessor.bufferView];
+            const tinygltf::Buffer& posBuffer = model.buffers[posBufferView.buffer];
+
+            // get tex coords if available
+            bool hasTexCoords = primitive.attributes.find("TEXCOORD_0") != primitive.attributes.end();
+            const tinygltf::Accessor* texCoordAccessor = nullptr;
+            const tinygltf::BufferView* texCoordBufferView = nullptr;
+            const tinygltf::Buffer* texCoordBuffer = nullptr;
+
+            if (hasTexCoords)
+            {
+                texCoordAccessor = &model.accessors[primitive.attributes.at("TEXCOORD_0")];
+                texCoordBufferView = &model.bufferViews[texCoordAccessor->bufferView];
+                texCoordBuffer = &model.buffers[texCoordBufferView->buffer];
+            }
+
+            uint32_t baseVertex = static_cast<uint32_t>(vertices.size());
+
+            for (size_t i = 0; i < posAccessor.count; ++i)
+            {
+                Vertex vertex{};
+                
+                const float* pos = reinterpret_cast<const float*>(&posBuffer.data[posBufferView.byteOffset + posAccessor.byteOffset + i * 12]);
+                vertex.position = { pos[0], -pos[1], pos[2] };
+
+                if (hasTexCoords)
+                {
+                    const float* texCoord = reinterpret_cast<const float*>(&texCoordBuffer->data[texCoordBufferView->byteOffset + texCoordAccessor->byteOffset + i * 8]);
+                    vertex.uv = { texCoord[0], texCoord[1] };
+                }
+                else
+                {
+                    vertex.uv = { 0.0f, 0.0f };
+                }
+
+                vertex.color = { 1.0f, 0.0f, 0.0f };
+                vertices.push_back(vertex);
+            }
+
+            // get index data
+            const unsigned char* indexData = &indexBuffer.data[indexBufferView.byteOffset + indexAccessor.byteOffset];
+            size_t indexCount = indexAccessor.count;
+            size_t indexStride = 0;
+
+            if (indexAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT)
+            {
+                indexStride = sizeof(uint16_t);
+            }
+            else if (indexAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT)
+            {
+                indexStride = sizeof(uint32_t);
+            }
+            else if (indexAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE)
+            {
+                indexStride = sizeof(uint8_t);
+            }
+            else
+            {
+                throw std::runtime_error("Unsupported index component type");
+            }
+
+            indices.reserve(indices.size() + indexCount);
+
+            for (size_t i = 0; i < indexCount; i++)
+            {
+                uint32_t index = 0;
+
+                if (indexAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT)
+                {
+                    index = *reinterpret_cast<const uint16_t*>(indexData + i * indexStride);
+                }
+                else if (indexAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT)
+                {
+                    index = *reinterpret_cast<const uint32_t*>(indexData + i * indexStride);
+                }
+                else if (indexAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE)
+                {
+                    index = *reinterpret_cast<const uint8_t*>(indexData + i * indexStride);
+                }
+
+                indices.push_back(baseVertex + index);
+            }
+        }
+        newMesh.indexCount = indices.size();
+        newMesh.vertices = std::move(vertices);
+        newMesh.indices = std::move(indices);
+        m_meshes.push_back(std::move(newMesh));
+    }
+}

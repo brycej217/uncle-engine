@@ -7,12 +7,12 @@ layout (location = 0) out vec3 outColor;
 
 layout (set = 0, binding = 0) uniform Uniform 
 {
-    mat4 invView;
-    mat4 invProj;
+    mat4 view;
+    mat4 proj;
 };
 
 void main()
 {
-    gl_Position = invProj * invView * vec4(inPos, 1.0);
+    gl_Position = proj * view * vec4(inPos, 1.0);
     outColor = inColor;
 }
