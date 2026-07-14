@@ -462,9 +462,33 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex)
 	VkDeviceSize offset = 0;
 	vkCmdBindVertexBuffers(cmd, 0, 1, &m_vertexBuffer.vk(), &offset);
 
-	// begin dynamic rendering (describe rendering attachments at draw time)
-	VkImageView imageView = m_swapchain.GetImage(imageIndex);
+	// fetch swapchain image 
+	VkImage image = m_swapchain.GetImage(imageIndex);
+	VkImageView imageView = m_swapchain.GetImageView(imageIndex);
 
+	// transition image from undefined state to color attachment output optimal
+	VkImageMemoryBarrier2 imageBarrier
+	{
+		.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+		.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, // TODO: look into (match stage semaphore is waited upon WRITE AFTER READ)
+		.srcAccessMask = VK_ACCESS_2_NONE,
+		.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, // color attachment output stage cannot begin until transition has occurred
+		.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, // ensure that rop output writes occur only after image has been transitioned
+		.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, // don't care about contents
+		.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+		.image = image,
+		.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+	};
+	VkDependencyInfo dependencyInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+		.imageMemoryBarrierCount = 1,
+		.pImageMemoryBarriers = &imageBarrier
+	};
+
+	vkCmdPipelineBarrier2(cmd, &dependencyInfo); // transition image from UNDEFINED to COLOR ATTACHMENT
+
+	// begin dynamic rendering (describe rendering attachments at draw time)
 	VkRenderingAttachmentInfo attachmentInfo
 	{
 		.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
@@ -490,6 +514,28 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex)
 
 	// end rendering commands
 	vkCmdEndRendering(cmd);
+
+	// transition image from color attachment optimal to present optimal
+	imageBarrier =
+	{
+		.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+		.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, // wait until color attachment output has completed
+		.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, // ensure that rop outputs have been flushed to main memory before reading
+		.dstStageMask = VK_ACCESS_2_NONE, // no need for any stage to wait on this transition (other sync primitives handle present to render sync)
+		.dstAccessMask = VK_ACCESS_2_NONE,
+		.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, // don't care about contents
+		.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, // place in present optimal layout
+		.image = image,
+		.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+	};
+	dependencyInfo =
+	{
+		.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+		.imageMemoryBarrierCount = 1,
+		.pImageMemoryBarriers = &imageBarrier
+	};
+
+	vkCmdPipelineBarrier2(cmd, &dependencyInfo); // transition image from COLOR ATTACHMENT to PRESENT
 }
 
 void Renderer::beginCommandBuffer(VkCommandBuffer& cmd)

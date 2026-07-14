@@ -119,21 +119,7 @@ void Device::selectPhysicalDevice(const Instance& instance)
 				.formatProperties = formatProperties
 			};
 
-			// store surface capabilities (extent, supported usage modes, etc.)
-			VkSurfaceKHR surface = instance.GetSurface();
-			vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_gpu, surface, &m_surfaceInfo.capabilities);
-
-			// store supported surface formats {format, color space}
-			uint32_t formatCount = 0;
-			vkGetPhysicalDeviceSurfaceFormatsKHR(m_gpu, surface, &formatCount, nullptr);
-			m_surfaceInfo.formats.resize(formatCount);
-			vkGetPhysicalDeviceSurfaceFormatsKHR(m_gpu, surface, &formatCount, m_surfaceInfo.formats.data());
-
-			// store supported present modes (FIFO, MAILBOX, IMMEDIATE)
-			uint32_t modeCount = 0;
-			vkGetPhysicalDeviceSurfacePresentModesKHR(m_gpu, surface, &modeCount, nullptr);
-			m_surfaceInfo.presentModes.resize(modeCount);
-			vkGetPhysicalDeviceSurfacePresentModesKHR(m_gpu, surface, &modeCount, m_surfaceInfo.presentModes.data());
+			GetSurfaceInfo(instance); // use surface info method to query surface capabilities
 
 			return;
 		}
@@ -178,6 +164,7 @@ void Device::createLogicalDevice()
 	{
 		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
 		.pNext = nullptr,
+		.synchronization2 = VK_TRUE,
 		.dynamicRendering = VK_TRUE, // TODO: actually use queries
 	};
 	VkPhysicalDeviceVulkan12Features enabled12
@@ -255,6 +242,30 @@ void Device::createTransferCommandPool()
 	};
 
 	vkCreateCommandPool(m_device, &commandPoolCreateInfo, nullptr, &m_transferPool);
+}
+
+/*
+* Queries and sets surface information for the surface and device
+*/
+const SurfaceInfo& Device::GetSurfaceInfo(const Instance& instance)
+{
+	// store surface capabilities (extent, supported usage modes, etc.)
+	VkSurfaceKHR surface = instance.GetSurface();
+	vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_gpu, surface, &m_surfaceInfo.capabilities);
+
+	// store supported surface formats {format, color space}
+	uint32_t formatCount = 0;
+	vkGetPhysicalDeviceSurfaceFormatsKHR(m_gpu, surface, &formatCount, nullptr);
+	m_surfaceInfo.formats.resize(formatCount);
+	vkGetPhysicalDeviceSurfaceFormatsKHR(m_gpu, surface, &formatCount, m_surfaceInfo.formats.data());
+
+	// store supported present modes (FIFO, MAILBOX, IMMEDIATE)
+	uint32_t modeCount = 0;
+	vkGetPhysicalDeviceSurfacePresentModesKHR(m_gpu, surface, &modeCount, nullptr);
+	m_surfaceInfo.presentModes.resize(modeCount);
+	vkGetPhysicalDeviceSurfacePresentModesKHR(m_gpu, surface, &modeCount, m_surfaceInfo.presentModes.data());
+
+	return m_surfaceInfo;
 }
 
 VkCommandBuffer Device::createCommandBuffer(bool begin)

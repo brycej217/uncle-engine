@@ -18,7 +18,7 @@ public:
 
 	// getter methods
 	const VkDevice& vk() const { return m_device; }
-	const SurfaceInfo& GetSurfaceInfo() const { return m_surfaceInfo; }
+	const SurfaceInfo& GetSurfaceInfo(const Instance& instance);
 	const PhysicalDeviceInfo& GetPhysicalDeviceInfo() const { return m_physicalDeviceInfo; }
 	VkQueue GetGraphicsQueue() const { return m_graphicsQueue; }
 	

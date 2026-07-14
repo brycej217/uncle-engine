@@ -4,7 +4,7 @@
 
 #include "utils.h"
 
-void Swapchain::Init(GLFWwindow* const window, const Instance& instance, const Device& device)
+void Swapchain::Init(GLFWwindow* const window, const Instance& instance, Device& device)
 {
 	createSwapchain(window, instance, device);
 }
@@ -12,10 +12,10 @@ void Swapchain::Init(GLFWwindow* const window, const Instance& instance, const D
 /*
 * Creates swapchain object
 */
-void Swapchain::createSwapchain(GLFWwindow* const window, const Instance& instance, const Device& device, VkSwapchainKHR oldSwapchain)
+void Swapchain::createSwapchain(GLFWwindow* const window, const Instance& instance, Device& device, VkSwapchainKHR oldSwapchain)
 {
 	// query surface capabilities to find optimal format and present mode
-	SurfaceInfo surfaceInfo = device.GetSurfaceInfo();
+	SurfaceInfo surfaceInfo = device.GetSurfaceInfo(instance);
 	VkSurfaceFormatKHR surfaceFormat = surfaceInfo.chooseFormat(VK_FORMAT_R8G8B8A8_SRGB, 
 		VK_COLORSPACE_SRGB_NONLINEAR_KHR);
 	VkPresentModeKHR presentMode = surfaceInfo.choosePresentMode(VK_PRESENT_MODE_MAILBOX_KHR);

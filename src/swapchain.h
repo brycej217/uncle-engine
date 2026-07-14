@@ -15,14 +15,15 @@ struct GLFWwindow;
 class Swapchain
 {
 public:
-	void Init(GLFWwindow* const window, const Instance& instance, const Device& device);
+	void Init(GLFWwindow* const window, const Instance& instance, Device& device);
 	void Resize(GLFWwindow* const window, Instance& instance, Device& device);
 
 
 	// getter methods
 	const VkSwapchainKHR& const vk() { return m_swapchain; }
 	const SwapchainInfo& const GetInfo() { return m_swapchainInfo; }
-	const VkImageView& const GetImage(uint32_t index) { return m_swapchainImageViews[index]; }
+	const VkImage& const GetImage(uint32_t index) { return m_swapchainImages[index]; }
+	const VkImageView& const GetImageView(uint32_t index) { return m_swapchainImageViews[index]; }
 
 private:
 	VkSwapchainKHR m_swapchain;
@@ -30,5 +31,5 @@ private:
 	std::vector<VkImage> m_swapchainImages;
 	std::vector<VkImageView> m_swapchainImageViews;
 
-	void createSwapchain(GLFWwindow* const window, const Instance& instance, const Device& device, VkSwapchainKHR oldSwapchain = VK_NULL_HANDLE);
+	void createSwapchain(GLFWwindow* const window, const Instance& instance, Device& device, VkSwapchainKHR oldSwapchain = VK_NULL_HANDLE);
 };
