@@ -411,10 +411,7 @@ void Renderer::Render(std::vector<DrawItem>& drawItems)
 	vkResetCommandBuffer(frame.commandBuffer, 0);
 	beginCommandBuffer(frame.commandBuffer); // begin recording commands
 
-	for (auto& drawItem : drawItems)
-	{
-		execute(frame.commandBuffer, imageIndex, drawItem); // DRAW CALL COMMANDS
-	}
+	execute(frame.commandBuffer, imageIndex, drawItems); // DRAW CALL COMMANDS
 
 	vkEndCommandBuffer(frame.commandBuffer); // stop recording commands
 
@@ -469,7 +466,7 @@ void Renderer::Render(std::vector<DrawItem>& drawItems)
 /*
 * Fill command buffer with rendering commands
 */
-void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, DrawItem& drawItem)
+void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, std::vector<DrawItem>& drawItems)
 {
 	// bind pipeline (signals to GPU that it can expect certain inputs so it can prepare/optimize)
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_geometryPipeline);
@@ -498,11 +495,6 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, DrawItem& draw
 	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_geometryPipelineLayout,
 		0, 1, &m_descriptorSet, 0, nullptr);
 
-	// bind specific vertex buffer for this draw
-	VkDeviceSize offset = 0;
-	vkCmdBindVertexBuffers(cmd, 0, 1, &drawItem.mesh->GetVertexBuffer(), &offset);
-	vkCmdBindIndexBuffer(cmd, drawItem.mesh->GetIndexBuffer(), offset, VK_INDEX_TYPE_UINT32);
-
 	// fetch swapchain image 
 	VkImage image = m_swapchain.GetImage(imageIndex);
 	VkImageView imageView = m_swapchain.GetImageView(imageIndex);
@@ -526,7 +518,6 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, DrawItem& draw
 		.imageMemoryBarrierCount = 1,
 		.pImageMemoryBarriers = &imageBarrier
 	};
-
 	vkCmdPipelineBarrier2(cmd, &dependencyInfo); // transition image from UNDEFINED to COLOR ATTACHMENT
 
 	// begin dynamic rendering (describe rendering attachments at draw time)
@@ -550,33 +541,22 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, DrawItem& draw
 	};
 	vkCmdBeginRendering(cmd, &renderingInfo);
 
-	// draw vertices
-	vkCmdDrawIndexed(cmd, drawItem.mesh->GetIndexCount(), 1, 0, 0, 0);
+	for (auto& drawItem : drawItems)
+	{
+		// bind specific vertex buffer for this draw
+		VkDeviceSize offset = 0;
+		vkCmdBindVertexBuffers(cmd, 0, 1, &drawItem.mesh->GetVertexBuffer(), &offset);
+		vkCmdBindIndexBuffer(cmd, drawItem.mesh->GetIndexBuffer(), offset, VK_INDEX_TYPE_UINT32);
+
+		// draw vertices
+		vkCmdDrawIndexed(cmd, drawItem.mesh->GetIndexCount(), 1, 0, 0, 0);
+	}
 
 	// end rendering commands
 	vkCmdEndRendering(cmd);
 
 	// transition image from color attachment optimal to present optimal
-	imageBarrier =
-	{
-		.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-		.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, // wait until color attachment output has completed
-		.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, // ensure that rop outputs have been flushed to main memory before reading
-		.dstStageMask = VK_ACCESS_2_NONE, // no need for any stage to wait on this transition (other sync primitives handle present to render sync)
-		.dstAccessMask = VK_ACCESS_2_NONE,
-		.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, // don't care about contents
-		.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, // place in present optimal layout
-		.image = image,
-		.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
-	};
-	dependencyInfo =
-	{
-		.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-		.imageMemoryBarrierCount = 1,
-		.pImageMemoryBarriers = &imageBarrier
-	};
-
-	vkCmdPipelineBarrier2(cmd, &dependencyInfo); // transition image from COLOR ATTACHMENT to PRESENT
+	m_device->transitionImageLayout(cmd, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_ASPECT_COLOR_BIT);
 }
 
 void Renderer::beginCommandBuffer(VkCommandBuffer& cmd)

@@ -32,6 +32,7 @@ public:
 	Buffer createBuffer(const BufferDesc& desc, void* data) const;
 	Image createImage(const ImageDesc& desc) const;
 	Image createImage(const ImageDesc& desc, void* data) const;
+	void transitionImageLayout(VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout, VkImageAspectFlags aspectMask) const;
 
 private:
 	const Instance* m_instance = nullptr; // borrowed instance handle
@@ -51,5 +52,4 @@ private:
 	void createLogicalDevice();
 	void createAllocator();
 	void createTransferCommandPool();
-	void transitionImageLayout(VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout, VkImageAspectFlags aspectMask) const;
 };

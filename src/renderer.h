@@ -55,7 +55,7 @@ private:
 	void createPipeline();
 	void createRenderingResources();
 	void createDescriptorSets();
-	void execute(VkCommandBuffer& cmd, uint32_t imageIndex, DrawItem& drawItem); // draw call command recording
+	void execute(VkCommandBuffer& cmd, uint32_t imageIndex, std::vector<DrawItem>& drawItems); // draw call command recording
 
 	// command buffer recording methods
 	void beginCommandBuffer(VkCommandBuffer& cmd);
