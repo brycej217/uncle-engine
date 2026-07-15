@@ -49,11 +49,14 @@ private:
 	uint32_t m_currentFrame = 0;
 	float m_time = 0;
 
+	Image m_depthImage;
 	Buffer m_uniformBuffer;
+	VkSampler m_sampler; // TODO: create various samplers
 
 	void createPipelineLayout();
 	void createPipeline();
-	void createRenderingResources();
+	void createRenderingObjects();
+	void createSynchronizationObjects();
 	void createDescriptorSets();
 	void execute(VkCommandBuffer& cmd, uint32_t imageIndex, std::vector<DrawItem>& drawItems); // draw call command recording
 

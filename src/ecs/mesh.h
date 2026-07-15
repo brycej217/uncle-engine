@@ -10,7 +10,10 @@
 class Mesh : public Resource
 {
 public:
-	explicit Mesh(const std::string& id) : Resource(id) {};
+	explicit Mesh(const std::string& id, const Device* device) 
+		: Resource(id)
+		, m_device{device}
+	{};
 	~Mesh() override { Unload(); }
 
 	// upload constructor
@@ -18,18 +21,20 @@ public:
 		std::vector<uint32_t>& indices, const Device* device);
 
 	// accessor methods
-	const VkBuffer& GetVertexBuffer() const { return vertexBuffer.vk(); }
-	const VkBuffer& GetIndexBuffer() const { return indexBuffer.vk(); }
-	const uint32_t GetVertexCount() const { return vertexCount; }
-	const uint32_t GetIndexCount() const { return indexCount; }
+	const VkBuffer& GetVertexBuffer() const { return m_vertexBuffer.vk(); }
+	const VkBuffer& GetIndexBuffer() const { return m_indexBuffer.vk(); }
+	const uint32_t GetVertexCount() const { return m_vertexCount; }
+	const uint32_t GetIndexCount() const { return m_indexCount; }
 
 protected:
 	bool doLoad() override;
 	bool doUnload() override;
 
 private:
-	Buffer vertexBuffer;
-	Buffer indexBuffer;
-	uint32_t vertexCount = 0;
-	uint32_t indexCount = 0;
+	const Device* m_device; // borrowed handle
+
+	Buffer m_vertexBuffer;
+	Buffer m_indexBuffer;
+	uint32_t m_vertexCount = 0;
+	uint32_t m_indexCount = 0;
 };

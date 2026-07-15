@@ -54,7 +54,7 @@ public:
 		}
 
 		// otherwise load resource (from disk, etc.) and construct resource object
-		auto resource = std::make_shared<T>(resourceId);
+		auto resource = std::make_shared<T>(resourceId, m_device);
 
 		if (!resource->Load()) // if loading failed fallback to null handle
 		{

@@ -6,6 +6,7 @@
 
 #include "utils.h"
 #include "mesh.h"
+#include "texture.h"
 
 void Renderer::Init(GLFWwindow* const window, const Instance* instance, const Device* device)
 {
@@ -17,7 +18,8 @@ void Renderer::Init(GLFWwindow* const window, const Instance* instance, const De
 	m_swapchain.Init(window, m_instance, m_device);
 	createPipelineLayout();
 	createPipeline();
-	createRenderingResources();
+	createRenderingObjects();
+	createSynchronizationObjects();
 	createDescriptorSets();
 }
 
@@ -65,15 +67,16 @@ void Renderer::createPipelineLayout()
 {
 	// create descriptor pool (allocates chunk of GPU memory which can then be suballocated to descriptor sets)
 	// TODO: upgrade from singular uniform buffer
-	std::array<VkDescriptorPoolSize, 1> descriptorPoolSizes
+	std::array<VkDescriptorPoolSize, 2> descriptorPoolSizes
 	{ {
-		{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1} // specifies across entire pool there will be space for N descriptors
+		{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1}, // specifies across entire pool there will be space for N descriptors
+		{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 100} // set max of 100 textures for now
 	} };
 
 	VkDescriptorPoolCreateInfo descriptorPoolCreateInfo
 	{
 		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-		.maxSets = 1, // specifies that across all maxSets sets there can be N descriptors
+		.maxSets = 100, // specifies that across all maxSets sets there can be N descriptors
 		.poolSizeCount = static_cast<uint32_t>(descriptorPoolSizes.size()),
 		.pPoolSizes = descriptorPoolSizes.data()
 	};
@@ -82,10 +85,12 @@ void Renderer::createPipelineLayout()
 		"Failed to create descriptor pool");
 
 	// create descriptor set layout (describes shape of descriptor set (type of bindings, num descriptors at each binding, stage flags))
-	std::array<VkDescriptorSetLayoutBinding, 1> descriptorSetLayoutBindings
+	std::array<VkDescriptorSetLayoutBinding, 2> descriptorSetLayoutBindings
 	{ {
 		{.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, // binding (slot) 0 of descriptor set will be 1 uniform buffer descriptor
-		.descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_VERTEX_BIT}
+		.descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_VERTEX_BIT},
+		{.binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+		.descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT}
 	} };
 	
 	VkDescriptorSetLayoutCreateInfo descriptorSetLayoutCreateInfo
@@ -297,9 +302,9 @@ void Renderer::createPipeline()
 	vkDestroyShaderModule(m_device->vk(), fragmentModule, nullptr);
 }
 
-void Renderer::createRenderingResources()
+void Renderer::createRenderingObjects()
 {
-	// create resources to be rendered
+	// create uniform buffer object
 	BufferDesc uniformBufferDesc
 	{
 		.size = sizeof(DrawUniforms),
@@ -310,6 +315,50 @@ void Renderer::createRenderingResources()
 
 	m_uniformBuffer = m_device->createBuffer(uniformBufferDesc); // create empty uniform buffer to be updated each render loop pass
 
+	// create default sampler
+	VkSamplerCreateInfo samplerInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+		.magFilter = VK_FILTER_LINEAR,
+		.minFilter = VK_FILTER_LINEAR,
+		.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR,
+		.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT,
+		.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT,
+		.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT,
+		.mipLodBias = 0.0f,
+		.anisotropyEnable = VK_FALSE, // TODO: query max anisotropy
+		.compareEnable = VK_FALSE,
+		.compareOp = VK_COMPARE_OP_ALWAYS,
+		.minLod = 0.0f,
+		.maxLod = VK_LOD_CLAMP_NONE,
+		.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK,
+		.unnormalizedCoordinates = VK_FALSE
+	};
+	VK_CHECK(vkCreateSampler(m_device->vk(), &samplerInfo, nullptr, &m_sampler), 
+		"Failed to create sampler");
+
+	// create depth image render attacheent
+	const VkExtent2D extent = m_swapchain.GetInfo().extent;
+	const VkFormat depthFormat = VK_FORMAT_D32_SFLOAT; // TODO: query instead of hardcoding
+	ImageDesc depthImageDesc
+	{
+		.size = static_cast<VkDeviceSize>(extent.width) * static_cast<VkDeviceSize>(extent.height) * sizeof(float),
+		.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+		.allocFlags = 0,
+		.format = depthFormat,
+		.layout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+		.aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
+		.width = extent.width,
+		.height = extent.height
+	};
+	m_depthImage = m_device->createImage(depthImageDesc);
+}
+
+/*
+* Creates all synchronization primitives necessary for rendering
+*/
+void Renderer::createSynchronizationObjects()
+{
 	// create render loop execution and synchronization objects
 	VkCommandPoolCreateInfo commandPoolInfo
 	{
@@ -500,10 +549,12 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, std::vector<Dr
 	VkImageView imageView = m_swapchain.GetImageView(imageIndex);
 
 	// transition image from undefined state to color attachment output optimal
+	// Note: need explicit image barrier here since undefined layout transition waits until top of bit but this instills race condition
+	// with vkAcquireImage which reads the image thus rather wait until color attachment output bit before transitioning image
 	VkImageMemoryBarrier2 imageBarrier
 	{
 		.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-		.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, // TODO: look into (match stage semaphore is waited upon WRITE AFTER READ)
+		.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 
 		.srcAccessMask = VK_ACCESS_2_NONE,
 		.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, // color attachment output stage cannot begin until transition has occurred
 		.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, // ensure that rop output writes occur only after image has been transitioned
@@ -531,6 +582,16 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, std::vector<Dr
 		.clearValue = {.color = {.float32 = { 0.0f, 0.0f, 0.0f, 1.0f } } },
 	};
 
+	VkRenderingAttachmentInfo depthAttachmentInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+		.imageView = m_depthImage.view(),
+		.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+		.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+		.storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+		.clearValue = {.depthStencil = {.depth = 1.0}}
+	};
+
 	VkRenderingInfo renderingInfo
 	{
 		.sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
@@ -538,6 +599,7 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, std::vector<Dr
 		.layerCount = 1,
 		.colorAttachmentCount = 1,
 		.pColorAttachments = &attachmentInfo,
+		.pDepthAttachment = &depthAttachmentInfo
 	};
 	vkCmdBeginRendering(cmd, &renderingInfo);
 
@@ -547,6 +609,28 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, std::vector<Dr
 		VkDeviceSize offset = 0;
 		vkCmdBindVertexBuffers(cmd, 0, 1, &drawItem.mesh->GetVertexBuffer(), &offset);
 		vkCmdBindIndexBuffer(cmd, drawItem.mesh->GetIndexBuffer(), offset, VK_INDEX_TYPE_UINT32);
+
+		// write (update) descriptor set with texture information
+		if (drawItem.texture)
+		{
+			VkDescriptorImageInfo imageInfo
+			{
+				.sampler = m_sampler,
+				.imageView = drawItem.texture->GetView(),
+				.imageLayout = drawItem.texture->GetLayout(),
+			};
+			VkWriteDescriptorSet write
+			{
+				.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+				.dstSet = m_descriptorSet,
+				.dstBinding = 1, // write binding 0 (slot of uniform buffer)
+				.dstArrayElement = 0, // only contains one uniform buffer
+				.descriptorCount = 1,
+				.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+				.pImageInfo = &imageInfo
+			};
+			vkUpdateDescriptorSets(m_device->vk(), 1, &write, 0, nullptr);
+		}
 
 		// draw vertices
 		vkCmdDrawIndexed(cmd, drawItem.mesh->GetIndexCount(), 1, 0, 0, 0);

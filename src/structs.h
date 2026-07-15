@@ -10,6 +10,7 @@
 #include "glm/glm.hpp"
 
 class Mesh;
+class Texture;
 
 /*
 * Vertex struct
@@ -46,6 +47,7 @@ struct DrawUniforms
 struct DrawItem
 {
 	Mesh* mesh;
+	Texture* texture;
 };
 
 /*

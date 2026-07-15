@@ -3,8 +3,6 @@
 #include <filesystem>
 #include <iostream>
 
-#include <tiny_gltf.h>
-
 void Scene::Init(const Device* device, ResourceManager* resources)
 {
     m_device = device;
@@ -14,7 +12,7 @@ void Scene::Init(const Device* device, ResourceManager* resources)
 /*
 * Method which populates scene data as collection of mesh structs
 */
-void Scene::LoadScene(const std::string& scenePath)
+void Scene::ParseScene(const std::string& scenePath)
 {
     // declare gltf loader and scene representation to be parsed
 	tinygltf::Model model;
@@ -37,6 +35,7 @@ void Scene::LoadScene(const std::string& scenePath)
     }
 
     // process all meshes
+    std::vector<MeshDef> meshDefs;
     for (const auto& mesh : model.meshes)
     {
         std::vector<Vertex> vertices;
@@ -85,7 +84,7 @@ void Scene::LoadScene(const std::string& scenePath)
                     vertex.uv = { 0.0f, 0.0f };
                 }
 
-                vertex.color = { 1.0f, 0.0f, 0.0f };
+                vertex.color = { 1.0f, 1.0f, 1.0f };
                 vertices.push_back(vertex);
             }
 
@@ -132,8 +131,80 @@ void Scene::LoadScene(const std::string& scenePath)
 
                 indices.push_back(baseVertex + index);
             }
+            // get texture information
+            const auto* image = GetBaseColorImage(model, primitive);
+
+            MeshDef meshDef
+            {
+                .name = mesh.name,
+                .vertices = std::move(vertices),
+                .indices = std::move(indices),
+            };
+
+            if (image)
+            {
+                ImageDesc imageDesc
+                {
+                    .size = static_cast<VkDeviceSize>(image->image.size()),
+                    .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+                    .allocFlags = 0,
+                    .format = VK_FORMAT_R8G8B8A8_SRGB,
+                    .layout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
+                    .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+                    .width = static_cast<uint32_t>(image->width),
+                    .height = static_cast<uint32_t>(image->height),
+                };
+
+                meshDef.imageDesc = imageDesc;
+                meshDef.imageData = (void*)image->image.data();
+                
+            }
+
+            meshDefs.push_back(std::move(meshDef));
         }
-        auto meshHandle = m_resources->Upload<Mesh>(mesh.name, vertices, indices, m_device);
-        m_meshes.push_back(meshHandle);
     }
+
+    // upload mesh data to resource manager
+    for (auto& meshDef : meshDefs)
+    {
+        auto meshHandle = m_resources->Upload<Mesh>(meshDef.name, meshDef.vertices, meshDef.indices, m_device);
+        m_meshes.push_back(meshHandle);
+
+        // if texture is found then load texture
+        ResourceHandle<Texture> textureHandle;
+        if (!meshDef.texturePath.empty())
+        {
+            textureHandle = m_resources->Load<Texture>(meshDef.texturePath);
+        }
+        else if (meshDef.imageData)
+        {
+            textureHandle = m_resources->Upload<Texture>(meshDef.name, meshDef.imageDesc, meshDef.imageData, m_device);
+        }
+        m_textures.push_back(textureHandle);
+    }
+}
+
+const tinygltf::Image* Scene::GetBaseColorImage(const tinygltf::Model& model, const tinygltf::Primitive& primitive)
+{
+    if (primitive.material < 0 || primitive.material >= static_cast<int>(model.materials.size()))
+    {
+        return nullptr;
+    }
+
+    const tinygltf::Material& material = model.materials[primitive.material];
+    const int textureIndex = material.pbrMetallicRoughness.baseColorTexture.index;
+
+    if (textureIndex < 0 || textureIndex >= static_cast<int>(model.textures.size()))
+    {
+        return nullptr;
+    }
+
+    const tinygltf::Texture& texture = model.textures[textureIndex];
+
+    if (texture.source < 0 || texture.source >= static_cast<int>(model.images.size()))
+    {
+        return nullptr;
+    }
+
+    return &model.images[texture.source];
 }

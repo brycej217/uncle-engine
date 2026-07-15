@@ -435,7 +435,7 @@ Image Device::createImage(const ImageDesc& desc) const
 	transitionImageLayout(commandBuffer, handle, VK_IMAGE_LAYOUT_UNDEFINED, desc.layout, desc.aspect);
 	endCommandBuffer(commandBuffer); // submit command buffer
 
-	return Image(this, m_allocator, handle, viewHandle, allocation, desc.size, nullptr);
+	return Image(this, m_allocator, handle, viewHandle, allocation, desc, nullptr);
 }
 
 Image Device::createImage(const ImageDesc& desc, void* data) const
@@ -551,6 +551,12 @@ void Device::transitionImageLayout(VkCommandBuffer cmd, VkImage image, VkImageLa
 		case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
 			dstStage = VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT; // wait until barrier everything before this point has completed
 			dstAccess = 0;
+			break;
+		case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL:
+			dstStage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+				VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+			dstAccess = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+				VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 			break;
 		default:
 			dstStage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;

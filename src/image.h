@@ -40,7 +40,7 @@ public:
 		, m_handle{ std::exchange(other.m_handle, VK_NULL_HANDLE) }
 		, m_viewHandle{ std::exchange(other.m_viewHandle, VK_NULL_HANDLE) }
 		, m_allocation{ std::exchange(other.m_allocation, nullptr) }
-		, m_size{ std::exchange(other.m_size, 0) }
+		, m_desc{ std::exchange(other.m_desc, ImageDesc{}) }
 		, m_mapped{ std::exchange(other.m_mapped, nullptr) }
 	{}
 
@@ -54,7 +54,7 @@ public:
 			m_handle = std::exchange(other.m_handle, VK_NULL_HANDLE);
 			m_viewHandle = std::exchange(other.m_viewHandle, VK_NULL_HANDLE);
 			m_allocation = std::exchange(other.m_allocation, nullptr);
-			m_size = std::exchange(other.m_size, 0);
+			m_desc = std::exchange(other.m_desc, ImageDesc{});
 			m_mapped = std::exchange(other.m_mapped, nullptr);
 		}
 		return *this;
@@ -64,7 +64,8 @@ public:
 	// accessor methods
 	const VkImage& vk() const { return m_handle; }
 	const VkImageView& view() const { return m_viewHandle; }
-	const VkDeviceSize& size() const { return m_size; }
+	const VkDeviceSize& size() const { return m_desc.size; }
+	const VkImageLayout layout() const { return m_desc.layout; }
 	void* map() const { return m_mapped; }
 
 	void write(void* data, size_t size) { std::memcpy(m_mapped, data, size); }
@@ -77,17 +78,17 @@ private:
 	VkImage m_handle = VK_NULL_HANDLE;
 	VkImageView m_viewHandle = VK_NULL_HANDLE;
 	VmaAllocation m_allocation = nullptr;
-	VkDeviceSize m_size = 0;
+	ImageDesc m_desc;
 	void* m_mapped = nullptr;
 
 	// private constructor for use in factory creator
-	Image(const Device* device, VmaAllocator allocator, VkImage handle, VkImageView viewHandle, VmaAllocation allocation, VkDeviceSize size, void* mapped)
+	Image(const Device* device, VmaAllocator allocator, VkImage handle, VkImageView viewHandle, VmaAllocation allocation, const ImageDesc& desc, void* mapped)
 		: m_device{ device }
 		, m_allocator{ allocator }
 		, m_handle{ handle }
 		, m_viewHandle{ viewHandle }
 		, m_allocation{ allocation }
-		, m_size{ size }
+		, m_desc{ desc }
 		, m_mapped{ mapped }
 	{}
 

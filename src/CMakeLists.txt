@@ -35,6 +35,7 @@ set(CORE_HEADERS
 set(ECS_SOURCES
     ecs/resource_manager.cpp 
     ecs/mesh.cpp
+    ecs/texture.cpp
 )
 
 set(ECS_HEADERS
@@ -44,6 +45,7 @@ set(ECS_HEADERS
     ecs/resource_handle.h
     ecs/resource_manager.h
     ecs/mesh.h
+    ecs/texture.h
 )
 
 add_executable(UncleEngine

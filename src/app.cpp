@@ -18,7 +18,7 @@ void App::Init()
 	m_scene.Init(&m_device, &m_resources);
 
 	// load scene
-	m_scene.LoadScene("C:/Users/bryce/OneDrive/Desktop/Assets/StanfordDragon.glb");
+	m_scene.ParseScene("C:/Users/bryce/OneDrive/Desktop/Assets/StanfordDragon.glb");
 	m_renderer.Init(m_window, &m_instance, &m_device);
 }
 
@@ -41,11 +41,16 @@ void App::Run()
 
 		// obtain object data from scene and construct draw items
 		std::vector<ResourceHandle<Mesh>> meshes = m_scene.GetMeshes();
+		std::vector<ResourceHandle<Texture>> textures = m_scene.GetTextures();
 		std::vector<DrawItem> drawItems(meshes.size());
 		for (uint32_t i = 0; i < meshes.size(); ++i)
 		{
 			drawItems[i].mesh = meshes[i].Get();
 		};
+		for (uint32_t i = 0; i < textures.size(); ++i)
+		{
+			drawItems[i].texture = textures[i].Get();
+		}
 
 		// upload draw items to renderer
 		m_renderer.Update(deltaTime);
