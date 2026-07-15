@@ -22,18 +22,17 @@ struct Frame
 class Renderer
 {
 public:
-	void Init(GLFWwindow* const window);
+	void Init(GLFWwindow* window, const Instance* instance, const Device* device);
 	void Render(); // render loop function (synchronization draw calls)
 	void Update(float deltaTime);
 	void createMeshResources(std::vector<Mesh>& meshes);
 
 private:
-	// TODO: replace with singleton
+	// borrowed handles
 	GLFWwindow* m_window;
+	const Instance* m_instance = nullptr;
+	const Device* m_device = nullptr;
 
-	// custom wrapper objects
-	Instance m_instance;
-	Device m_device;
 	Swapchain m_swapchain;
 
 	// vulkan objects

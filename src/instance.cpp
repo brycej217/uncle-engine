@@ -8,10 +8,12 @@
 #include "instance.h"
 #include "utils.h"
 
-void Instance::Init(GLFWwindow* const window)
+void Instance::Init(GLFWwindow* window)
 {
+	m_window = window;
+
 	createInstance();
-	createSurface(window);
+	createSurface();
 }
 
 /*
@@ -165,9 +167,9 @@ void Instance::createInstance()
 #endif
 }
 
-void Instance::createSurface(GLFWwindow* window)
+void Instance::createSurface()
 {
-	VK_CHECK(glfwCreateWindowSurface(m_instance, window, nullptr, &m_surface), "Failed to create window surface");
+	VK_CHECK(glfwCreateWindowSurface(m_instance, m_window, nullptr, &m_surface), "Failed to create window surface");
 }
 
 /*

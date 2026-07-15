@@ -14,26 +14,27 @@ class Instance;
 class Device
 {
 public:
-	void Init(const Instance& instance);
+	void Init(const Instance* instance);
 
 	// getter methods
 	const VkDevice& vk() const { return m_device; }
-	const SurfaceInfo& GetSurfaceInfo(const Instance& instance);
 	const PhysicalDeviceInfo& GetPhysicalDeviceInfo() const { return m_physicalDeviceInfo; }
 	VkQueue GetGraphicsQueue() const { return m_graphicsQueue; }
+	const SurfaceInfo GetSurfaceInfo() const;
 	
 	// command buffer creation and recording methods
-	VkCommandBuffer createCommandBuffer(bool begin = true);
-	void endCommandBuffer(VkCommandBuffer commandBuffer);
+	VkCommandBuffer createCommandBuffer(bool begin = true) const;
+	void endCommandBuffer(VkCommandBuffer commandBuffer) const;
 
 	// resource creation factory functions
-	Buffer createBuffer(const BufferDesc& desc);
-	Buffer createBuffer(const BufferDesc& desc, void* data);
+	Buffer createBuffer(const BufferDesc& desc) const;
+	Buffer createBuffer(const BufferDesc& desc, void* data) const;
 
 private:
+	const Instance* m_instance = nullptr; // borrowed instance handle
+
 	VkPhysicalDevice m_gpu;
 	PhysicalDeviceInfo m_physicalDeviceInfo;
-	SurfaceInfo m_surfaceInfo;
 
 	VkDevice m_device;
 	VkQueue m_graphicsQueue;
@@ -43,8 +44,8 @@ private:
 	VmaAllocator m_allocator;
 	VkCommandPool m_transferPool;
 
-	void selectPhysicalDevice(const Instance& instance);
+	void selectPhysicalDevice();
 	void createLogicalDevice();
-	void createAllocator(const Instance& instance);
+	void createAllocator();
 	void createTransferCommandPool();
 };

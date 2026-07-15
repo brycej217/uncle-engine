@@ -13,12 +13,14 @@ struct GLFWwindow;
 class Instance
 {
 public:
-	void Init(GLFWwindow* const window);
+	void Init(GLFWwindow* window);
 
 	const VkInstance vk() const { return m_instance; }
 	const VkSurfaceKHR GetSurface() const { return m_surface; }
 
 private:
+	GLFWwindow* m_window = nullptr; // borrowed handle
+
 	VkInstance m_instance = VK_NULL_HANDLE;
 	VkDebugUtilsMessengerEXT m_debugMessenger = VK_NULL_HANDLE;
 	std::vector<std::string> m_supportedInstanceExtensions;
@@ -26,7 +28,7 @@ private:
 	VkSurfaceKHR m_surface = VK_NULL_HANDLE;
 
 	void createInstance();
-	void createSurface(GLFWwindow* window);
+	void createSurface();
 
 	static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(
 		VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT type,

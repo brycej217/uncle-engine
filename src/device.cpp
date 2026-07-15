@@ -6,21 +6,23 @@
 #include "instance.h"
 #include "utils.h"
 
-void Device::Init(const Instance& instance)
+void Device::Init(const Instance* instance)
 {
-	selectPhysicalDevice(instance);
+	m_instance = instance;
+
+	selectPhysicalDevice();
 	createLogicalDevice();
-	createAllocator(instance);
+	createAllocator();
 	createTransferCommandPool();
 }
 
 /*
 * Query and select best physical device on machine which implements Vulkan and supports required features/extensions.
 */
-void Device::selectPhysicalDevice(const Instance& instance)
+void Device::selectPhysicalDevice()
 {
 	// enumerate physical devices exposed by ICD's
-	VkInstance vulkanInstance = instance.vk();
+	VkInstance vulkanInstance = m_instance->vk();
 	uint32_t physicalDeviceCount = 0;
 	vkEnumeratePhysicalDevices(vulkanInstance, &physicalDeviceCount, nullptr);
 	std::vector<VkPhysicalDevice> physicalDevices(physicalDeviceCount);
@@ -117,7 +119,7 @@ void Device::selectPhysicalDevice(const Instance& instance)
 				.formatProperties = formatProperties
 			};
 
-			GetSurfaceInfo(instance); // use surface info method to query surface capabilities
+			GetSurfaceInfo(); // use surface info method to query surface capabilities
 
 			return;
 		}
@@ -214,14 +216,14 @@ void Device::createLogicalDevice()
 /*
 * Creates VMA allocator, responsible for managing a selection of memory pools and suballocating resources from them
 */
-void Device::createAllocator(const Instance& instance)
+void Device::createAllocator()
 {
 	VmaAllocatorCreateInfo allocatorCreateInfo
 	{
 		.flags = 0, // no need for additional flag options for now
 		.physicalDevice = m_gpu,
 		.device = m_device,
-		.instance = instance.vk(),
+		.instance = m_instance->vk(),
 		.vulkanApiVersion = VK_API_VERSION_1_4
 	};
 	VK_CHECK(vmaCreateAllocator(&allocatorCreateInfo, &m_allocator), "Failed to create Vulkan Memory Allocator");
@@ -245,28 +247,30 @@ void Device::createTransferCommandPool()
 /*
 * Queries and sets surface information for the surface and device
 */
-const SurfaceInfo& Device::GetSurfaceInfo(const Instance& instance)
+const SurfaceInfo Device::GetSurfaceInfo() const
 {
-	// store surface capabilities (extent, supported usage modes, etc.)
-	VkSurfaceKHR surface = instance.GetSurface();
-	vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_gpu, surface, &m_surfaceInfo.capabilities);
+	SurfaceInfo surfaceInfo{};
 
-	// store supported surface formats {format, color space}
+	// query surface capabilities (extent, supported usage modes, etc.)
+	VkSurfaceKHR surface = m_instance->GetSurface();
+	vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_gpu, surface, &surfaceInfo.capabilities);
+
+	// query supported surface formats {format, color space}
 	uint32_t formatCount = 0;
 	vkGetPhysicalDeviceSurfaceFormatsKHR(m_gpu, surface, &formatCount, nullptr);
-	m_surfaceInfo.formats.resize(formatCount);
-	vkGetPhysicalDeviceSurfaceFormatsKHR(m_gpu, surface, &formatCount, m_surfaceInfo.formats.data());
+	surfaceInfo.formats.resize(formatCount);
+	vkGetPhysicalDeviceSurfaceFormatsKHR(m_gpu, surface, &formatCount, surfaceInfo.formats.data());
 
-	// store supported present modes (FIFO, MAILBOX, IMMEDIATE)
+	// query supported present modes (FIFO, MAILBOX, IMMEDIATE)
 	uint32_t modeCount = 0;
 	vkGetPhysicalDeviceSurfacePresentModesKHR(m_gpu, surface, &modeCount, nullptr);
-	m_surfaceInfo.presentModes.resize(modeCount);
-	vkGetPhysicalDeviceSurfacePresentModesKHR(m_gpu, surface, &modeCount, m_surfaceInfo.presentModes.data());
+	surfaceInfo.presentModes.resize(modeCount);
+	vkGetPhysicalDeviceSurfacePresentModesKHR(m_gpu, surface, &modeCount, surfaceInfo.presentModes.data());
 
-	return m_surfaceInfo;
+	return surfaceInfo;
 }
 
-VkCommandBuffer Device::createCommandBuffer(bool begin)
+VkCommandBuffer Device::createCommandBuffer(bool begin) const
 {
 	VkCommandBufferAllocateInfo commandBufferAllocateInfo
 	{
@@ -291,7 +295,7 @@ VkCommandBuffer Device::createCommandBuffer(bool begin)
 }
 
 // ends and submits command buffer TODO: batching
-void Device::endCommandBuffer(VkCommandBuffer commandBuffer)
+void Device::endCommandBuffer(VkCommandBuffer commandBuffer) const
 {
 	vkEndCommandBuffer(commandBuffer);
 
@@ -309,7 +313,7 @@ void Device::endCommandBuffer(VkCommandBuffer commandBuffer)
 /*
 * Factory method for creating buffers
 */
-Buffer Device::createBuffer(const BufferDesc& desc)
+Buffer Device::createBuffer(const BufferDesc& desc) const
 {
 	VkBufferCreateInfo bufferCreateInfo
 	{
@@ -335,7 +339,7 @@ Buffer Device::createBuffer(const BufferDesc& desc)
 	return Buffer(m_allocator, handle, allocation, allocationInfo.size, allocationInfo.pMappedData);
 }
 
-Buffer Device::createBuffer(const BufferDesc& desc, void* data)
+Buffer Device::createBuffer(const BufferDesc& desc, void* data) const
 {
 	if (!data) return Buffer{};
 

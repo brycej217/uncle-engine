@@ -5,9 +5,9 @@
 
 #include <tiny_gltf.h>
 
-void Scene::Init()
+void Scene::Init(const ResourceManager* resources)
 {
-
+    m_resources = resources;
 }
 
 /*

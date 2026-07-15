@@ -9,9 +9,16 @@
 #include "resource.h"
 #include "resource_handle.h"
 
+class Device;
+
 class ResourceManager
 {
+public:
+	void Init(const Device* device);
+
 private:
+	const Device* m_device;
+
 	// struct representing handle to resource and current number of references to resource
 	struct ResourceData
 	{

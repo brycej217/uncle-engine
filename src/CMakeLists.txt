@@ -16,6 +16,8 @@ add_executable(UncleEngine
     swapchain.cpp
     external.cpp
     scene.cpp
+    image.cpp
+    resource_manager.cpp
     app.h 
     instance.h
     device.h 
@@ -30,6 +32,7 @@ add_executable(UncleEngine
     structs.h
     buffer.h
     scene.h
+    image.h
 )
 
 target_include_directories(UncleEngine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

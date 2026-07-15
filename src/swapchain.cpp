@@ -4,18 +4,22 @@
 
 #include "utils.h"
 
-void Swapchain::Init(GLFWwindow* const window, const Instance& instance, Device& device)
+void Swapchain::Init(GLFWwindow* window, const Instance* instance, const Device* device)
 {
-	createSwapchain(window, instance, device);
+	m_window = window;
+	m_instance = instance;
+	m_device = device;
+
+	createSwapchain();
 }
 
 /*
 * Creates swapchain object
 */
-void Swapchain::createSwapchain(GLFWwindow* const window, const Instance& instance, Device& device, VkSwapchainKHR oldSwapchain)
+void Swapchain::createSwapchain(VkSwapchainKHR oldSwapchain)
 {
 	// query surface capabilities to find optimal format and present mode
-	SurfaceInfo surfaceInfo = device.GetSurfaceInfo(instance);
+	SurfaceInfo surfaceInfo = m_device->GetSurfaceInfo();
 	VkSurfaceFormatKHR surfaceFormat = surfaceInfo.chooseFormat(VK_FORMAT_R8G8B8A8_SRGB, 
 		VK_COLORSPACE_SRGB_NONLINEAR_KHR);
 	VkPresentModeKHR presentMode = surfaceInfo.choosePresentMode(VK_PRESENT_MODE_MAILBOX_KHR);
@@ -33,7 +37,7 @@ void Swapchain::createSwapchain(GLFWwindow* const window, const Instance& instan
 	{
 		// retrieve current window extent from glfw
 		int width, height;
-		glfwGetFramebufferSize(window, &width, &height);
+		glfwGetFramebufferSize(m_window, &width, &height);
 
 		// set swapchain extent to fit with surface capability bounds
 		extent = 
@@ -55,7 +59,7 @@ void Swapchain::createSwapchain(GLFWwindow* const window, const Instance& instan
 	VkSwapchainCreateInfoKHR swapchainCreateInfo
 	{
 		.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
-		.surface = instance.GetSurface(),
+		.surface = m_instance->GetSurface(),
 		.minImageCount = imageCount,
 		.imageFormat = surfaceFormat.format,
 		.imageColorSpace = surfaceFormat.colorSpace,
@@ -70,20 +74,20 @@ void Swapchain::createSwapchain(GLFWwindow* const window, const Instance& instan
 		.oldSwapchain = oldSwapchain // used when recreating swapchain (new swapchain can use old data)
 	};
 	
-	VK_CHECK(vkCreateSwapchainKHR(device.vk(), &swapchainCreateInfo, nullptr, &m_swapchain), 
+	VK_CHECK(vkCreateSwapchainKHR(m_device->vk(), &swapchainCreateInfo, nullptr, &m_swapchain), 
 		"Failed to create swapchain");
 
 	// destroy old swapchain if it exists
 	if (oldSwapchain != VK_NULL_HANDLE)
 	{
-		vkDestroySwapchainKHR(device.vk(), oldSwapchain, nullptr); 
+		vkDestroySwapchainKHR(m_device->vk(), oldSwapchain, nullptr); 
 	}
 
 	// retrieve swapchain images
 	uint32_t swapchainImageCount = 0;
-	vkGetSwapchainImagesKHR(device.vk(), m_swapchain, &swapchainImageCount, nullptr);
+	vkGetSwapchainImagesKHR(m_device->vk(), m_swapchain, &swapchainImageCount, nullptr);
 	m_swapchainImages.resize(swapchainImageCount);
-	vkGetSwapchainImagesKHR(device.vk(), m_swapchain, &swapchainImageCount, m_swapchainImages.data());
+	vkGetSwapchainImagesKHR(m_device->vk(), m_swapchain, &swapchainImageCount, m_swapchainImages.data());
 
 	// create swapchain image views
 	VkImageViewCreateInfo imageViewCreateInfo
@@ -105,7 +109,7 @@ void Swapchain::createSwapchain(GLFWwindow* const window, const Instance& instan
 	for (uint32_t i = 0; i < static_cast<uint32_t>(m_swapchainImages.size()); ++i)
 	{
 		imageViewCreateInfo.image = m_swapchainImages[i];
-		VK_CHECK(vkCreateImageView(device.vk(), &imageViewCreateInfo, nullptr, &m_swapchainImageViews[i]),
+		VK_CHECK(vkCreateImageView(m_device->vk(), &imageViewCreateInfo, nullptr, &m_swapchainImageViews[i]),
 			"Failed to create image view");
 	}
 
@@ -119,12 +123,12 @@ void Swapchain::createSwapchain(GLFWwindow* const window, const Instance& instan
 	};
 }
 
-void Swapchain::Resize(GLFWwindow* const window, Instance& instance, Device& device)
+void Swapchain::Resize()
 {
-	vkDeviceWaitIdle(device.vk()); // wait until device is idle before recreating swapchain
+	vkDeviceWaitIdle(m_device->vk()); // wait until device is idle before recreating swapchain
 	for (auto& view : m_swapchainImageViews)
 	{
-		vkDestroyImageView(device.vk(), view, nullptr);
+		vkDestroyImageView(m_device->vk(), view, nullptr);
 	}
-	createSwapchain(window, instance, device, m_swapchain);
+	createSwapchain(m_swapchain);
 }

@@ -6,11 +6,13 @@
 
 #include "utils.h"
 
-void Renderer::Init(GLFWwindow* const window)
+void Renderer::Init(GLFWwindow* const window, const Instance* instance, const Device* device)
 {
-	m_window = window; // TODO: replace with singleton
-	m_instance.Init(window);
-	m_device.Init(m_instance);
+	// set borrowed handles
+	m_window = window;
+	m_instance = instance;
+	m_device = device;
+
 	m_swapchain.Init(window, m_instance, m_device);
 	createPipelineLayout();
 	createPipeline();
@@ -37,7 +39,7 @@ void Renderer::createMeshResources(std::vector<Mesh>& meshes)
 			.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
 			.allocFlags = 0,
 		};
-		m_vertexBuffers[i] = m_device.createBuffer(vertexBufferDesc, meshes[i].vertices.data());
+		m_vertexBuffers[i] = m_device->createBuffer(vertexBufferDesc, meshes[i].vertices.data());
 
 		BufferDesc indexBufferDesc
 		{
@@ -45,7 +47,7 @@ void Renderer::createMeshResources(std::vector<Mesh>& meshes)
 			.usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
 			.allocFlags = 0,
 		};
-		m_indexBuffers[i] = m_device.createBuffer(indexBufferDesc, meshes[i].indices.data());
+		m_indexBuffers[i] = m_device->createBuffer(indexBufferDesc, meshes[i].indices.data());
 	}
 
 	m_meshes = std::move(meshes);
@@ -103,7 +105,7 @@ void Renderer::createPipelineLayout()
 		.pPoolSizes = descriptorPoolSizes.data()
 	};
 
-	VK_CHECK(vkCreateDescriptorPool(m_device.vk(), &descriptorPoolCreateInfo, nullptr, &m_descriptorPool), 
+	VK_CHECK(vkCreateDescriptorPool(m_device->vk(), &descriptorPoolCreateInfo, nullptr, &m_descriptorPool), 
 		"Failed to create descriptor pool");
 
 	// create descriptor set layout (describes shape of descriptor set (type of bindings, num descriptors at each binding, stage flags))
@@ -120,7 +122,7 @@ void Renderer::createPipelineLayout()
 		.pBindings = descriptorSetLayoutBindings.data()
 	};
 
-	VK_CHECK(vkCreateDescriptorSetLayout(m_device.vk(), &descriptorSetLayoutCreateInfo, nullptr, &m_descriptorSetLayout), 
+	VK_CHECK(vkCreateDescriptorSetLayout(m_device->vk(), &descriptorSetLayoutCreateInfo, nullptr, &m_descriptorSetLayout),
 		"Failed to create descriptor set layout");
 
 	// PIPELINE LAYOUT
@@ -141,7 +143,7 @@ void Renderer::createPipelineLayout()
 		.pPushConstantRanges = &pushConstantRange
 	};
 
-	VK_CHECK(vkCreatePipelineLayout(m_device.vk(), &pipelineLayoutCreateInfo, nullptr, &m_geometryPipelineLayout), 
+	VK_CHECK(vkCreatePipelineLayout(m_device->vk(), &pipelineLayoutCreateInfo, nullptr, &m_geometryPipelineLayout),
 		"Failed to create geometry pipeline layout");
 }
 
@@ -314,12 +316,12 @@ void Renderer::createPipeline()
 		.subpass = 0
 	};
 
-	VK_CHECK(vkCreateGraphicsPipelines(m_device.vk(), VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &m_geometryPipeline),
+	VK_CHECK(vkCreateGraphicsPipelines(m_device->vk(), VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &m_geometryPipeline),
 		"Failed to create graphics pipeline");
 
 	// destroy shader modules
-	vkDestroyShaderModule(m_device.vk(), vertexModule, nullptr);
-	vkDestroyShaderModule(m_device.vk(), fragmentModule, nullptr);
+	vkDestroyShaderModule(m_device->vk(), vertexModule, nullptr);
+	vkDestroyShaderModule(m_device->vk(), fragmentModule, nullptr);
 }
 
 void Renderer::createRenderingResources()
@@ -333,14 +335,14 @@ void Renderer::createRenderingResources()
 			VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT
 	};
 
-	m_uniformBuffer = m_device.createBuffer(uniformBufferDesc); // create empty uniform buffer to be updated each render loop pass
+	m_uniformBuffer = m_device->createBuffer(uniformBufferDesc); // create empty uniform buffer to be updated each render loop pass
 
 	// create render loop execution and synchronization objects
 	VkCommandPoolCreateInfo commandPoolInfo
 	{
 		.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
 		.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, // indicates that command buffers allocated from pool will be reset
-		.queueFamilyIndex = m_device.GetPhysicalDeviceInfo().queueFamilyIndices.graphics.value(),
+		.queueFamilyIndex = m_device->GetPhysicalDeviceInfo().queueFamilyIndices.graphics.value(),
 	};
 	VkCommandBufferAllocateInfo commandBufferAllocInfo
 	{
@@ -360,20 +362,20 @@ void Renderer::createRenderingResources()
 	{
 		// create per frame command pools and allocate command buffers
 		Frame& frame = m_frames[i];
-		vkCreateCommandPool(m_device.vk(), &commandPoolInfo, nullptr, &frame.commandPool);
+		vkCreateCommandPool(m_device->vk(), &commandPoolInfo, nullptr, &frame.commandPool);
 		commandBufferAllocInfo.commandPool = frame.commandPool;
-		vkAllocateCommandBuffers(m_device.vk(), &commandBufferAllocInfo, &frame.commandBuffer);
+		vkAllocateCommandBuffers(m_device->vk(), &commandBufferAllocInfo, &frame.commandBuffer);
 
 		// create per-frame semaphores and fences
-		vkCreateFence(m_device.vk(), &fenceCreateInfo, nullptr, &frame.fence);
-		vkCreateSemaphore(m_device.vk(), &semaphoreCreateInfo, nullptr, &frame.imageAcquiredSemaphore);
+		vkCreateFence(m_device->vk(), &fenceCreateInfo, nullptr, &frame.fence);
+		vkCreateSemaphore(m_device->vk(), &semaphoreCreateInfo, nullptr, &frame.imageAcquiredSemaphore);
 	}
 
 	m_renderFinishedSemaphores.resize(m_swapchain.GetInfo().imageCount);
 	for (uint32_t i = 0; i < m_swapchain.GetInfo().imageCount; ++i)
 	{
 		// create per-image render finished semaphores
-		vkCreateSemaphore(m_device.vk(), &semaphoreCreateInfo, nullptr, &m_renderFinishedSemaphores[i]);
+		vkCreateSemaphore(m_device->vk(), &semaphoreCreateInfo, nullptr, &m_renderFinishedSemaphores[i]);
 	}
 }
 
@@ -388,7 +390,7 @@ void Renderer::createDescriptorSets()
 		.pSetLayouts = &m_descriptorSetLayout
 	};
 
-	VK_CHECK(vkAllocateDescriptorSets(m_device.vk(), &descriptorSetAllocateInfo, &m_descriptorSet), 
+	VK_CHECK(vkAllocateDescriptorSets(m_device->vk(), &descriptorSetAllocateInfo, &m_descriptorSet),
 		"Failed to allocate descriptor set");
 
 	// write (update) descriptor set with actual resource information
@@ -409,7 +411,7 @@ void Renderer::createDescriptorSets()
 		.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
 		.pBufferInfo = &bufferInfo
 	};
-	vkUpdateDescriptorSets(m_device.vk(), 1, &write, 0, nullptr);
+	vkUpdateDescriptorSets(m_device->vk(), 1, &write, 0, nullptr);
 }
 
 /*
@@ -418,20 +420,20 @@ void Renderer::createDescriptorSets()
 void Renderer::Render()
 {
 	Frame& frame = m_frames[m_currentFrame];
-	vkWaitForFences(m_device.vk(), 1, &frame.fence, VK_TRUE, UINT64_MAX); // wait until commands from frame slot are done executing before writing more to command buffer
+	vkWaitForFences(m_device->vk(), 1, &frame.fence, VK_TRUE, UINT64_MAX); // wait until commands from frame slot are done executing before writing more to command buffer
 
 	// acquire image from swapchain and signal frame's image acquired semaphore when acquired to signal that commands can begin executing
 	// in the meantime we will record a command buffer and have it wait until the image acquired semaphore has been signaled
 	uint32_t imageIndex;
-	VkResult result = vkAcquireNextImageKHR(m_device.vk(), m_swapchain.vk(), UINT64_MAX, frame.imageAcquiredSemaphore, nullptr, &imageIndex);
+	VkResult result = vkAcquireNextImageKHR(m_device->vk(), m_swapchain.vk(), UINT64_MAX, frame.imageAcquiredSemaphore, nullptr, &imageIndex);
 	
 	// if swapchain is out of date recreate swapchain and return
 	if (result == VK_ERROR_OUT_OF_DATE_KHR)
 	{
-		m_swapchain.Resize(m_window, m_instance, m_device);
+		m_swapchain.Resize();
 		return;
 	}
-	vkResetFences(m_device.vk(), 1, &frame.fence); // consume wait and begin writing commands to frame command buffer
+	vkResetFences(m_device->vk(), 1, &frame.fence); // consume wait and begin writing commands to frame command buffer
 
 	vkResetCommandBuffer(frame.commandBuffer, 0);
 	beginCommandBuffer(frame.commandBuffer); // begin recording commands
@@ -456,7 +458,7 @@ void Renderer::Render()
 		.signalSemaphoreCount = 1,
 		.pSignalSemaphores = &m_renderFinishedSemaphores[imageIndex] // signal that render has completed after executing all commands
 	};
-	VK_CHECK(vkQueueSubmit(m_device.GetGraphicsQueue(), 1, &submitInfo, frame.fence), 
+	VK_CHECK(vkQueueSubmit(m_device->GetGraphicsQueue(), 1, &submitInfo, frame.fence),
 		"Queue submission failed"); // also signal frame fence when commands have finished executing
 	
 	// submit to presentation engine (swapchain)
@@ -472,10 +474,10 @@ void Renderer::Render()
 		.pResults = &presentResult
 	};
 
-	result = vkQueuePresentKHR(m_device.GetGraphicsQueue(), &presentInfo);
+	result = vkQueuePresentKHR(m_device->GetGraphicsQueue(), &presentInfo);
 	if ((result == VK_SUBOPTIMAL_KHR) || (result == VK_ERROR_OUT_OF_DATE_KHR))
 	{
-		m_swapchain.Resize(m_window, m_instance, m_device);
+		m_swapchain.Resize();
 	}
 	/*
 	 * NOTE: we need per image semaphores because each frame only knows when its commands have finished executing
@@ -647,7 +649,7 @@ VkShaderModule Renderer::createShaderModule(const std::string& prefix)
 	};
 
 	VkShaderModule module;
-	VK_CHECK(vkCreateShaderModule(m_device.vk(), &moduleCreateInfo, nullptr, &module), 
+	VK_CHECK(vkCreateShaderModule(m_device->vk(), &moduleCreateInfo, nullptr, &module),
 		"Failed to create shader module");
 	return module;
 }

@@ -10,9 +10,14 @@
 void App::Init()
 {
 	createWindow(WINDOW_WIDTH, WINDOW_HEIGHT);
-	m_scene.Init();
+	m_instance.Init(m_window);
+	m_device.Init(&m_instance);
+	m_resources.Init(&m_device);
+	m_scene.Init(&m_resources);
+
+	// load scene
 	m_scene.LoadScene("C:/Users/bryce/OneDrive/Desktop/Assets/StanfordDragon.glb");
-	m_renderer.Init(m_window);
+	m_renderer.Init(m_window, &m_instance, &m_device);
 	m_renderer.createMeshResources(m_scene.GetMeshes());
 }
 
