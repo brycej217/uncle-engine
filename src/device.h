@@ -5,6 +5,7 @@
 
 #include "structs.h"
 #include "buffer.h"
+#include "image.h"
 
 class Instance;
 
@@ -29,6 +30,8 @@ public:
 	// resource creation factory functions
 	Buffer createBuffer(const BufferDesc& desc) const;
 	Buffer createBuffer(const BufferDesc& desc, void* data) const;
+	Image createImage(const ImageDesc& desc) const;
+	Image createImage(const ImageDesc& desc, void* data) const;
 
 private:
 	const Instance* m_instance = nullptr; // borrowed instance handle
@@ -48,4 +51,5 @@ private:
 	void createLogicalDevice();
 	void createAllocator();
 	void createTransferCommandPool();
+	void transitionImageLayout(VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout, VkImageAspectFlags aspectMask) const;
 };

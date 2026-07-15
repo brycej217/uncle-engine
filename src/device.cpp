@@ -353,7 +353,7 @@ Buffer Device::createBuffer(const BufferDesc& desc, void* data) const
 	Buffer stagingBuffer = createBuffer(stagingBufferDesc);
 
 	// copy data into staging buffer
-	std::memcpy(stagingBuffer.map(), data, desc.size);
+	stagingBuffer.write(data, desc.size);
 
 	// create destination buffer
 	BufferDesc dstDesc = desc;
@@ -375,4 +375,206 @@ Buffer Device::createBuffer(const BufferDesc& desc, void* data) const
 	endCommandBuffer(commandBuffer); // submit command buffer
 
 	return dstBuffer;
+}
+
+Image Device::createImage(const ImageDesc& desc) const
+{
+	VkImageCreateInfo imageCreateInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+		.imageType = VK_IMAGE_TYPE_2D,
+		.format = desc.format,
+		.extent =
+			{
+				.width = desc.width,
+				.height = desc.height,
+				.depth = 1
+			},
+		.mipLevels = 1,
+		.arrayLayers = 1,
+		.samples = VK_SAMPLE_COUNT_1_BIT,
+		.tiling = VK_IMAGE_TILING_OPTIMAL,
+		.usage = desc.usage,
+		.sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+		.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED // images must be in image layout undefined at creation
+	};
+
+	VmaAllocationCreateInfo allocCreateInfo
+	{
+		.flags = desc.allocFlags,
+		.usage = VMA_MEMORY_USAGE_AUTO,
+	};
+
+	VkImage handle = VK_NULL_HANDLE;
+	VmaAllocation allocation = nullptr;
+	VmaAllocationInfo allocationInfo{};
+	VK_CHECK(vmaCreateImage(m_allocator, &imageCreateInfo, &allocCreateInfo, &handle, &allocation, &allocationInfo), 
+		"Failed to create image");
+
+	VkImageViewCreateInfo viewCreateInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+		.image = handle,
+		.viewType = VK_IMAGE_VIEW_TYPE_2D,
+		.format = desc.format,
+		.subresourceRange =
+		{
+			.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+			.baseMipLevel = 0,
+			.levelCount = 1,
+			.baseArrayLayer = 0,
+			.layerCount = 1
+		}
+	};
+	VkImageView viewHandle;
+	VK_CHECK(vkCreateImageView(m_device, &viewCreateInfo, nullptr, &viewHandle), 
+		"Failed to create image view");
+
+	// transition image layout afterwards
+	VkCommandBuffer commandBuffer = createCommandBuffer();
+	transitionImageLayout(commandBuffer, handle, VK_IMAGE_LAYOUT_UNDEFINED, desc.layout, desc.aspect);
+	endCommandBuffer(commandBuffer); // submit command buffer
+
+	return Image(this, m_allocator, handle, viewHandle, allocation, desc.size, nullptr);
+}
+
+Image Device::createImage(const ImageDesc& desc, void* data) const
+{
+	if (!data) return Image{};
+
+	// create staging buffer
+	BufferDesc stagingBufferDesc // staging buffer must have exposed handle and be host writable
+	{
+		.size = desc.size,
+		.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+		.allocFlags = VMA_ALLOCATION_CREATE_MAPPED_BIT |
+			VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT
+	};
+	Buffer stagingBuffer = createBuffer(stagingBufferDesc);
+
+	// copy data into staging buffer
+	stagingBuffer.write(data, desc.size);
+
+	// create destination image
+	ImageDesc dstDesc = desc;
+	dstDesc.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+	dstDesc.layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	Image dstImage = createImage(dstDesc);
+
+	// record and submit copy command
+	VkCommandBuffer commandBuffer = createCommandBuffer();
+
+	// transition image layout?
+
+	VkBufferImageCopy region
+	{
+		.bufferOffset = 0,
+		.bufferRowLength = 0,
+		.bufferImageHeight = 0,
+		.imageSubresource = 
+		{
+			.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+			.mipLevel = 0,
+			.baseArrayLayer = 0,
+			.layerCount = 1,
+		},
+		.imageOffset = { 0, 0, 0 },
+		.imageExtent = { desc.width, desc.height, 1 },
+	};
+
+	vkCmdCopyBufferToImage(commandBuffer, stagingBuffer.vk(), dstImage.vk(), 
+		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+	// transfer back to layout
+	transitionImageLayout(commandBuffer, dstImage.vk(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, desc.layout, desc.aspect);
+
+	endCommandBuffer(commandBuffer); // submit command buffer
+
+	return dstImage;
+}
+
+/*
+* Transitions image layout (does not take Image wrapper class so it can be used with swapchain images)
+*/
+void Device::transitionImageLayout(VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout, VkImageAspectFlags aspectMask) const
+{
+	// set stages to 0 and figure out what kind of stages and access are required depending on layouts
+	VkPipelineStageFlags2 srcStage, dstStage = 0;
+	VkAccessFlags2 srcAccess, dstAccess = 0;
+
+	switch (oldLayout)
+	{
+		case VK_IMAGE_LAYOUT_UNDEFINED:
+			srcStage = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT; // barrier does not need to wait on any stages before proceeding
+			srcAccess = 0; // no writes must be flushed either
+			break;
+		case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+			srcStage = VK_PIPELINE_STAGE_2_TRANSFER_BIT; // barrier must wait until transfer stage has completed before allowing subsequent commands to execute
+			srcAccess = VK_ACCESS_2_TRANSFER_WRITE_BIT; // ensure transfer writes have been flushed to cache once we leave this stage
+			break;
+		case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+			srcStage = VK_PIPELINE_STAGE_2_TRANSFER_BIT; // barrier must wait until transfer stage has completed
+			srcAccess = VK_ACCESS_2_TRANSFER_READ_BIT; // transfer reads shouldn't produce dirty caches to flush but listed here for correctness
+			break;
+		case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+			srcStage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT; // barrier should wait until color output operations have completed before allowing subsequent commands to execute
+			srcAccess = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT; // color output writes should be flushed to cache
+			break;
+		case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+			srcStage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT; // barrier should wait until shader read operations have completed
+			srcAccess = VK_ACCESS_2_SHADER_READ_BIT; // shader reads shouldn't produce dirty caches to flush either
+			break;
+		default:
+			srcStage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT; // worst case wait until all commands have finished executing
+			srcAccess = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT; // flush all caches
+			break;
+	}
+
+	switch (newLayout)
+	{
+		case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+			dstStage = VK_PIPELINE_STAGE_2_TRANSFER_BIT; // wait until barrier has completed before performing transfer operations
+			dstAccess = VK_ACCESS_2_TRANSFER_WRITE_BIT; // ensure transfer write cache is invalidated
+			break;
+		case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+			dstStage = VK_PIPELINE_STAGE_2_TRANSFER_BIT; // wait until barrier has completed before performing transfer operations
+			dstAccess = VK_ACCESS_2_TRANSFER_READ_BIT; // ensure that transfer read operations have completed
+			break;
+		case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+			dstStage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT; // wait until barrier before performing shader read operations
+			dstAccess = VK_ACCESS_2_SHADER_READ_BIT; // ensure that read cache is flushed before reading
+			break;
+		case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+			dstStage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT; // wait until barrier before performing color attachment operations
+			dstAccess = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT; // ensure that write and read cache are flushed
+			break;
+		case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
+			dstStage = VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT; // wait until barrier everything before this point has completed
+			dstAccess = 0;
+			break;
+		default:
+			dstStage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+			dstAccess = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+			break;
+	}
+
+	VkImageMemoryBarrier2 imageBarrier
+	{
+		.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+		.srcStageMask = srcStage,
+		.srcAccessMask = srcAccess,
+		.dstStageMask = dstStage,
+		.dstAccessMask = dstAccess,
+		.oldLayout = oldLayout,
+		.newLayout = newLayout,
+		.image = image,
+		.subresourceRange = { aspectMask, 0, 1, 0, 1 },
+	};
+	VkDependencyInfo dependencyInfo =
+	{
+		.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+		.imageMemoryBarrierCount = 1,
+		.pImageMemoryBarriers = &imageBarrier
+	};
+	vkCmdPipelineBarrier2(cmd, &dependencyInfo);
 }

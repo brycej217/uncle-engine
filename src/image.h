@@ -1,7 +1,12 @@
 #pragma once
 
+#include <utility>
+#include <cstring>
+
 #include "vulkan/vulkan.h"
 #include "vma/vk_mem_alloc.h"
+
+class Device;
 
 /*
 * Struct encapsulating all data required to create a texture object (VkImage + VkImageView)
@@ -11,6 +16,12 @@ struct ImageDesc
 	VkDeviceSize size;
 	VkImageUsageFlags usage;
 	VmaAllocationCreateFlags allocFlags;
+
+	VkFormat format;
+	VkImageLayout layout;
+	VkImageAspectFlags aspect;
+	uint32_t width;
+	uint32_t height;
 };
 
 class Image
@@ -23,9 +34,36 @@ public:
 	Image& operator=(const Image&) = delete; // non-copy assignable
 
 	// move operators
+	Image(Image&& other) noexcept // move constructor
+		: m_device{ std::exchange(other.m_device, nullptr) }
+		, m_allocator{ std::exchange(other.m_allocator, nullptr) }
+		, m_handle{ std::exchange(other.m_handle, VK_NULL_HANDLE) }
+		, m_viewHandle{ std::exchange(other.m_viewHandle, VK_NULL_HANDLE) }
+		, m_allocation{ std::exchange(other.m_allocation, nullptr) }
+		, m_size{ std::exchange(other.m_size, 0) }
+		, m_mapped{ std::exchange(other.m_mapped, nullptr) }
+	{}
+
+	Image& operator=(Image&& other) noexcept
+	{
+		if (this != &other)
+		{
+			reset();
+			m_device = std::exchange(other.m_device, nullptr);
+			m_allocator = std::exchange(other.m_allocator, nullptr);
+			m_handle = std::exchange(other.m_handle, VK_NULL_HANDLE);
+			m_viewHandle = std::exchange(other.m_viewHandle, VK_NULL_HANDLE);
+			m_allocation = std::exchange(other.m_allocation, nullptr);
+			m_size = std::exchange(other.m_size, 0);
+			m_mapped = std::exchange(other.m_mapped, nullptr);
+		}
+		return *this;
+	}
+
 
 	// accessor methods
 	const VkImage& vk() const { return m_handle; }
+	const VkImageView& view() const { return m_viewHandle; }
 	const VkDeviceSize& size() const { return m_size; }
 	void* map() const { return m_mapped; }
 
@@ -34,16 +72,26 @@ public:
 	~Image() { reset(); }
 
 private:
+	const Device* m_device = nullptr;
 	VmaAllocator m_allocator = nullptr;
 	VkImage m_handle = VK_NULL_HANDLE;
+	VkImageView m_viewHandle = VK_NULL_HANDLE;
 	VmaAllocation m_allocation = nullptr;
 	VkDeviceSize m_size = 0;
 	void* m_mapped = nullptr;
 
-	VkImageView m_handleView = VK_NULL_HANDLE;
+	// private constructor for use in factory creator
+	Image(const Device* device, VmaAllocator allocator, VkImage handle, VkImageView viewHandle, VmaAllocation allocation, VkDeviceSize size, void* mapped)
+		: m_device{ device }
+		, m_allocator{ allocator }
+		, m_handle{ handle }
+		, m_viewHandle{ viewHandle }
+		, m_allocation{ allocation }
+		, m_size{ size }
+		, m_mapped{ mapped }
+	{}
 
-	void reset()
-	{
-		if (m_handle) vmaDestroyImage(m_allocator, m_handle, m_allocation);
-	}
+	void reset();
+
+	friend class Device;
 };
