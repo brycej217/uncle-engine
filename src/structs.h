@@ -9,6 +9,8 @@
 #include "vulkan/vulkan.h"
 #include "glm/glm.hpp"
 
+class Mesh;
+
 /*
 * Vertex struct
 */
@@ -29,13 +31,6 @@ struct Vertex
 	}
 };
 
-struct Mesh
-{
-	std::vector<Vertex> vertices;
-	std::vector<uint32_t> indices;
-	uint32_t indexCount;
-};
-
 /*
 * Uniform per-draw data
 */
@@ -43,6 +38,14 @@ struct DrawUniforms
 {
 	glm::mat4 view;
 	glm::mat4 proj;
+};
+
+/*
+* Draw item (contains all information a renderer needs to render an object)
+*/
+struct DrawItem
+{
+	Mesh* mesh;
 };
 
 /*

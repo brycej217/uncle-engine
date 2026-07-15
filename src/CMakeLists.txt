@@ -7,7 +7,7 @@ find_package(VulkanMemoryAllocator CONFIG REQUIRED)
 find_package(Stb REQUIRED)
 find_path(TINYGLTF_INCLUDE_DIR NAMES tiny_gltf.h)
 
-add_executable(UncleEngine
+set(CORE_SOURCES
     main.cpp
     app.cpp
     instance.cpp
@@ -17,25 +17,51 @@ add_executable(UncleEngine
     external.cpp
     scene.cpp
     image.cpp
-    resource_manager.cpp
-    app.h 
+)
+
+set(CORE_HEADERS
+    app.h
     instance.h
-    device.h 
-    renderer.h 
+    device.h
+    renderer.h
     swapchain.h
-    entity.h
-    component.h
-    resource.h
-    resource_handle.h
-    resource_manager.h
     utils.h
     structs.h
-    buffer.h
     scene.h
+    buffer.h
     image.h
 )
 
-target_include_directories(UncleEngine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+set(ECS_SOURCES
+    ecs/resource_manager.cpp 
+    ecs/mesh.cpp
+)
+
+set(ECS_HEADERS
+    ecs/entity.h
+    ecs/component.h
+    ecs/resource.h
+    ecs/resource_handle.h
+    ecs/resource_manager.h
+    ecs/mesh.h
+)
+
+add_executable(UncleEngine
+    ${CORE_SOURCES}
+    ${CORE_HEADERS}
+    ${ECS_SOURCES}
+    ${ECS_HEADERS}
+)
+
+source_group("ECS" FILES ${ECS_SOURCES} ${ECS_HEADERS})
+source_group("Source Files" FILES ${CORE_SOURCES})
+source_group("Header Files" FILES ${CORE_HEADERS})
+
+target_include_directories(UncleEngine PRIVATE 
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/ecs
+)
+
 target_link_libraries(UncleEngine PRIVATE 
     Vulkan::Vulkan
     glfw

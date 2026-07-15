@@ -33,7 +33,6 @@ private:
 	Instance m_instance;
 	Device m_device;
 	ResourceManager m_resources;
-
 	Scene m_scene;
 	Renderer m_renderer;
 

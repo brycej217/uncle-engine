@@ -2,6 +2,10 @@
 
 class ResourceManager;
 
+/*
+* A resource handle is a lightweight key into the resource manager 
+* that can be used to access the actual resource
+*/
 template <typename T>
 class ResourceHandle
 {
@@ -19,13 +23,13 @@ public:
 	// retrieve resource from resource manager
 	T* Get() const
 	{
-		return resourceManager->GetResource(id);
+		return resourceManager->GetResource<T>(id);
 	}
 
 	// retrieve valid status from resource manager
 	bool IsValid() const
 	{
-		return resourceManager->HasResouce(id);
+		return resourceManager->HasResource<T>(id);
 	}
 
 	// convenience operator overloads

@@ -11,6 +11,12 @@
 
 class Device;
 
+/*
+* Resource management class responsible for loading resource from disk,
+* uploading and creating resources during runtime,
+* handing out keys to resources and returning resources when key is searched,
+* and managing resource lifetimes and reference counts and destroying them.
+*/
 class ResourceManager
 {
 public:
@@ -62,21 +68,50 @@ public:
 	}
 
 	/*
-	* Get resource from resource manager (assumes has already been loaded / pointer calling it is valid) 
+	* Upload runtime data to resource manager to construct a resource using resource's constructor
 	*/
-	template <typename T>
-	T* GetResource(const std::string& resourceId) const
+	template <typename T, typename... Args>
+	ResourceHandle<T> Upload(const std::string& resourceId, Args&&... args)
 	{
+		// first check cache to see if resource has already been loaded
 		auto& typeResources = resources[std::type_index(typeid(T))]; // access via typeid (indexable typeid)
 		auto it = typeResources.find(resourceId);
 
 		if (it != typeResources.end())
 		{
-			// resource found perform downcast
-			return static_cast<T*>(it->second.get());
+			it->second.refCount++;
+			return ResourceHandle<T>(resourceId, this);
 		}
 
-		// resource not found return nullptr
+		// otherwise forward arguments to resource's constructor
+		auto resource = std::make_shared<T>(resourceId, std::forward<Args>(args)...);
+
+		// track newly uploaded resource in resource manager
+		typeResources.emplace(resourceId, ResourceData{ resource, 1 });
+
+		return ResourceHandle<T>(resourceId, this);
+	}
+
+	/*
+	* Get resource from resource manager (assumes has already been loaded / pointer calling it is valid) 
+	*/
+	template <typename T>
+	T* GetResource(const std::string& resourceId) const
+	{
+		// search for resource type map
+		auto typeIt = resources.find(std::type_index(typeid(T)));
+		if (typeIt == resources.end()) 
+		{
+			return nullptr;
+		}
+		const auto& typeResources = typeIt->second;
+
+		// resource type map found now search for specific resource
+		auto it = typeResources.find(resourceId);
+		if (it != typeResources.end()) 
+		{
+			return static_cast<T*>(it->second.resource.get());
+		}
 		return nullptr;
 	}
 

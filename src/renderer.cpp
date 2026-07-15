@@ -5,6 +5,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "utils.h"
+#include "mesh.h"
 
 void Renderer::Init(GLFWwindow* const window, const Instance* instance, const Device* device)
 {
@@ -23,34 +24,6 @@ void Renderer::Init(GLFWwindow* const window, const Instance* instance, const De
 void Renderer::Update(float deltaTime)
 {
 	updateUniforms(deltaTime);
-}
-
-void Renderer::createMeshResources(std::vector<Mesh>& meshes)
-{
-	m_numMeshes = meshes.size();
-	m_vertexBuffers.resize(meshes.size());
-	m_indexBuffers.resize(meshes.size());
-
-	for (uint32_t i = 0; i < meshes.size(); ++i)
-	{
-		BufferDesc vertexBufferDesc
-		{
-			.size = sizeof(Vertex) * meshes[i].vertices.size(),
-			.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-			.allocFlags = 0,
-		};
-		m_vertexBuffers[i] = m_device->createBuffer(vertexBufferDesc, meshes[i].vertices.data());
-
-		BufferDesc indexBufferDesc
-		{
-			.size = sizeof(uint32_t) * meshes[i].indices.size(),
-			.usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-			.allocFlags = 0,
-		};
-		m_indexBuffers[i] = m_device->createBuffer(indexBufferDesc, meshes[i].indices.data());
-	}
-
-	m_meshes = std::move(meshes);
 }
 
 void Renderer::updateUniforms(float deltaTime)
@@ -417,7 +390,7 @@ void Renderer::createDescriptorSets()
 /*
 * Conduct render loop (synchronization between CPU, GPU and presentation engine)
 */
-void Renderer::Render()
+void Renderer::Render(std::vector<DrawItem>& drawItems)
 {
 	Frame& frame = m_frames[m_currentFrame];
 	vkWaitForFences(m_device->vk(), 1, &frame.fence, VK_TRUE, UINT64_MAX); // wait until commands from frame slot are done executing before writing more to command buffer
@@ -438,9 +411,9 @@ void Renderer::Render()
 	vkResetCommandBuffer(frame.commandBuffer, 0);
 	beginCommandBuffer(frame.commandBuffer); // begin recording commands
 
-	for (uint32_t i = 0; i < m_numMeshes; ++i)
+	for (auto& drawItem : drawItems)
 	{
-		execute(frame.commandBuffer, imageIndex, m_vertexBuffers[i], m_indexBuffers[i], m_meshes[i].indexCount); // DRAW CALL COMMANDS
+		execute(frame.commandBuffer, imageIndex, drawItem); // DRAW CALL COMMANDS
 	}
 
 	vkEndCommandBuffer(frame.commandBuffer); // stop recording commands
@@ -496,7 +469,7 @@ void Renderer::Render()
 /*
 * Fill command buffer with rendering commands
 */
-void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, Buffer& vertexBuffer, Buffer& indexBuffer, uint32_t indexCount)
+void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, DrawItem& drawItem)
 {
 	// bind pipeline (signals to GPU that it can expect certain inputs so it can prepare/optimize)
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_geometryPipeline);
@@ -527,8 +500,8 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, Buffer& vertex
 
 	// bind specific vertex buffer for this draw
 	VkDeviceSize offset = 0;
-	vkCmdBindVertexBuffers(cmd, 0, 1, &vertexBuffer.vk(), &offset);
-	vkCmdBindIndexBuffer(cmd, indexBuffer.vk(), offset, VK_INDEX_TYPE_UINT32);
+	vkCmdBindVertexBuffers(cmd, 0, 1, &drawItem.mesh->GetVertexBuffer(), &offset);
+	vkCmdBindIndexBuffer(cmd, drawItem.mesh->GetIndexBuffer(), offset, VK_INDEX_TYPE_UINT32);
 
 	// fetch swapchain image 
 	VkImage image = m_swapchain.GetImage(imageIndex);
@@ -578,7 +551,7 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, Buffer& vertex
 	vkCmdBeginRendering(cmd, &renderingInfo);
 
 	// draw vertices
-	vkCmdDrawIndexed(cmd, indexCount, 1, 0, 0, 0);
+	vkCmdDrawIndexed(cmd, drawItem.mesh->GetIndexCount(), 1, 0, 0, 0);
 
 	// end rendering commands
 	vkCmdEndRendering(cmd);

@@ -1,8 +1,10 @@
 #include <GLFW/glfw3.h>
 
 #include <chrono>
+#include <vector>
 
 #include "app.h"
+#include "structs.h"
 
 /*
 * Initialize app
@@ -13,12 +15,11 @@ void App::Init()
 	m_instance.Init(m_window);
 	m_device.Init(&m_instance);
 	m_resources.Init(&m_device);
-	m_scene.Init(&m_resources);
+	m_scene.Init(&m_device, &m_resources);
 
 	// load scene
 	m_scene.LoadScene("C:/Users/bryce/OneDrive/Desktop/Assets/StanfordDragon.glb");
 	m_renderer.Init(m_window, &m_instance, &m_device);
-	m_renderer.createMeshResources(m_scene.GetMeshes());
 }
 
 /*
@@ -30,20 +31,30 @@ void App::Run()
 
 	while (!glfwWindowShouldClose(m_window))
 	{
+		// get frame delta time
 		auto currentTime = std::chrono::steady_clock::now();
 		std::chrono::duration<float> deltaDuration = currentTime - previousTime;
 		float deltaTime = deltaDuration.count();
 		previousTime = currentTime;
 
 		glfwPollEvents();
+
+		// obtain object data from scene and construct draw items
+		std::vector<ResourceHandle<Mesh>> meshes = m_scene.GetMeshes();
+		std::vector<DrawItem> drawItems(meshes.size());
+		for (uint32_t i = 0; i < meshes.size(); ++i)
+		{
+			drawItems[i].mesh = meshes[i].Get();
+		};
+
+		// upload draw items to renderer
 		m_renderer.Update(deltaTime);
-		m_renderer.Render();
+		m_renderer.Render(drawItems);
 	}
 }
 
 /*
 * Create and store window using GLFW
-* TODO: understand glfw
 */
 void App::createWindow(uint32_t width, uint32_t height)
 {

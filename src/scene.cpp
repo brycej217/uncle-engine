@@ -5,8 +5,9 @@
 
 #include <tiny_gltf.h>
 
-void Scene::Init(const ResourceManager* resources)
+void Scene::Init(const Device* device, ResourceManager* resources)
 {
+    m_device = device;
     m_resources = resources;
 }
 
@@ -38,7 +39,6 @@ void Scene::LoadScene(const std::string& scenePath)
     // process all meshes
     for (const auto& mesh : model.meshes)
     {
-        Mesh newMesh{};
         std::vector<Vertex> vertices;
         std::vector<uint32_t> indices;
         for (const auto& primitive : mesh.primitives)
@@ -133,9 +133,7 @@ void Scene::LoadScene(const std::string& scenePath)
                 indices.push_back(baseVertex + index);
             }
         }
-        newMesh.indexCount = indices.size();
-        newMesh.vertices = std::move(vertices);
-        newMesh.indices = std::move(indices);
-        m_meshes.push_back(std::move(newMesh));
+        auto meshHandle = m_resources->Upload<Mesh>(mesh.name, vertices, indices, m_device);
+        m_meshes.push_back(meshHandle);
     }
 }

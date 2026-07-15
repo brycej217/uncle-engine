@@ -23,9 +23,8 @@ class Renderer
 {
 public:
 	void Init(GLFWwindow* window, const Instance* instance, const Device* device);
-	void Render(); // render loop function (synchronization draw calls)
+	void Render(std::vector<DrawItem>& drawItems); // render loop function (synchronization draw calls)
 	void Update(float deltaTime);
-	void createMeshResources(std::vector<Mesh>& meshes);
 
 private:
 	// borrowed handles
@@ -49,11 +48,6 @@ private:
 	uint32_t kFrames = 2;
 	uint32_t m_currentFrame = 0;
 	float m_time = 0;
-	
-	std::vector<Mesh> m_meshes;
-	uint32_t m_numMeshes;
-	std::vector<Buffer> m_vertexBuffers;
-	std::vector<Buffer> m_indexBuffers;
 
 	Buffer m_uniformBuffer;
 
@@ -61,7 +55,7 @@ private:
 	void createPipeline();
 	void createRenderingResources();
 	void createDescriptorSets();
-	void execute(VkCommandBuffer& cmd, uint32_t imageIndex, Buffer& vertexBuffer, Buffer& indexBuffer, uint32_t indexCount); // draw call command recording
+	void execute(VkCommandBuffer& cmd, uint32_t imageIndex, DrawItem& drawItem); // draw call command recording
 
 	// command buffer recording methods
 	void beginCommandBuffer(VkCommandBuffer& cmd);

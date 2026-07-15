@@ -5,18 +5,18 @@
 
 #include "structs.h"
 #include "resource_manager.h"
+#include "mesh.h"
 
 class Scene
 {
 public:
-	void Init(const ResourceManager* resources);
+	void Init(const Device* device, ResourceManager* resources);
 	void LoadScene(const std::string& scenePath);
-
-	// accessor methods
-	std::vector<Mesh>& GetMeshes() { return m_meshes; }
+	const std::vector<ResourceHandle<Mesh>>& GetMeshes() const { return m_meshes; }
 
 private:
-	const ResourceManager* m_resources;
+	const Device* m_device;
+	ResourceManager* m_resources;
 
-	std::vector<Mesh> m_meshes;
+	std::vector<ResourceHandle<Mesh>> m_meshes;
 };
