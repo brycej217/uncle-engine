@@ -656,7 +656,7 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, const DrawGlob
 	for (auto& drawItem : drawItems)
 	{
 		// push constant for texture index (for now)
-		vkCmdPushConstants(cmd, m_geometryPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(uint32_t), &drawItem.textureIndex);
+		vkCmdPushConstants(cmd, m_geometryPipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(uint32_t), &drawItem.textureIndex);
 
 		// draw vertices
 		vkCmdDrawIndexed(cmd, drawItem.indexCount, drawItem.instanceCount, drawItem.firstInstance, drawItem.vertexOffset, drawItem.firstInstance);

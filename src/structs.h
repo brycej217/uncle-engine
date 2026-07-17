@@ -62,6 +62,7 @@ struct DrawGlobals
 {
 	BufferResource* indexBuffer;
 	BufferResource* vertexBuffer;
+	BufferResource* transformBuffer;
 	std::vector<ImageResource*> textures;
 };
 
@@ -158,6 +159,7 @@ struct MeshRecord
 	std::vector<uint32_t> indices;
 
 	uint32_t textureIndex; // to be replaced with material index
+	uint32_t transformIndex; 
 
 	void* imageData;
 	ImageDesc imageDesc;

@@ -3,53 +3,13 @@
 #include <filesystem>
 #include <unordered_map>
 #include <iostream>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 void Scene::Init(const Device* device, ResourceManager* resources)
 {
     m_device = device;
     m_resources = resources;
-}
-
-/*
-* Method which populates scene data as collection of mesh structs
-*/
-void Scene::LoadGLTF(const std::string& scenePath)
-{
-    // declare gltf objects that will load and represent model of sceen
-	tinygltf::Model model;
-	tinygltf::TinyGLTF loader;
-	std::string err, warn;
-
-    // attempt to load gltf/glb from file and catch warnings and errors
-	bool res = loader.LoadBinaryFromFile(&model, &err, &warn, scenePath);
-    if (!warn.empty())
-    {
-        std::cout << "glTF warning: " << warn << std::endl;
-    }
-    if (!err.empty())
-    {
-        std::cout << "glTF error: " << err << std::endl;
-    }
-    if (!res)
-    {
-        throw std::runtime_error("Failed to load glTF model");
-    }
-
-    std::vector<Vertex> globalVertices;
-    std::vector<uint32_t> globalIndices;
-
-    // parse through all top level meshes (construct mesh record for each mesh)
-    m_records.reserve(model.meshes.size());
-    for (const auto& mesh : model.meshes)
-    {
-        MeshRecord record{ .name = mesh.name.c_str() }; // declare new mesh record to be parsed (link const name)
-        GetMeshData(model, mesh, record, globalVertices, globalIndices); // fill vertex and index vectors
-        GetMaterialData(model, mesh, record); // fill image desc and data to be created later
-        m_records.push_back(std::move(record));
-    }
-
-    // after parsing upload mesh data to resource manager
-    CreateSceneResources(globalVertices, globalIndices);
 }
 
 // construct draw items out of mesh records and return them
@@ -92,6 +52,138 @@ const DrawGlobals Scene::GetDrawGlobals() const
     };
 
     return drawGlobals;
+}
+
+/*
+* Method which populates scene data as collection of mesh structs
+*/
+void Scene::LoadGLTF(const std::string& scenePath)
+{
+    // declare gltf objects that will load and represent model of sceen
+    tinygltf::Model model;
+    tinygltf::TinyGLTF loader;
+    std::string err, warn;
+
+    // attempt to load gltf/glb from file and catch warnings and errors
+    bool res = loader.LoadBinaryFromFile(&model, &err, &warn, scenePath);
+    if (!warn.empty())
+    {
+        std::cout << "glTF warning: " << warn << std::endl;
+    }
+    if (!err.empty())
+    {
+        std::cout << "glTF error: " << err << std::endl;
+    }
+    if (!res)
+    {
+        throw std::runtime_error("Failed to load glTF model");
+    }
+
+    std::vector<Vertex> globalVertices;
+    std::vector<uint32_t> globalIndices;
+    std::vector<glm::mat4x4> globalTransforms;
+
+    // parse through all top level meshes (construct mesh record for each mesh)
+    m_records.reserve(model.meshes.size());
+    for (size_t meshIndex = 0; meshIndex < model.meshes.size(); ++meshIndex)
+    {
+        const tinygltf::Mesh& mesh = model.meshes[meshIndex];
+
+        MeshRecord record{ .name = mesh.name };
+        GetMeshData(model, mesh, record, globalVertices, globalIndices);
+        GetTransformData(model, static_cast<int>(meshIndex), record, globalTransforms);
+        GetMaterialData(model, mesh, record);
+        m_records.push_back(std::move(record));
+    }
+
+    // after parsing upload mesh data to resource manager
+    CreateSceneResources(globalVertices, globalIndices, globalTransforms);
+}
+
+// convert's gltf node's matrix attribute to a glm mat4x4
+glm::mat4x4 Scene::matrixToGLM(const std::vector<double>& matrix)
+{
+    return glm::mat4x4 // gltf matrices are column-major order (columns are laid out flat in memory)
+    { // glm takes column major though
+        matrix[0], matrix[1], matrix[2], matrix[3],
+        matrix[4], matrix[5], matrix[6], matrix[7],
+        matrix[8], matrix[9], matrix[10], matrix[11],
+        matrix[12], matrix[13], matrix[14], matrix[15]
+    };
+}
+
+// convert's gltf node's trs matrices to a glm mat4x4
+glm::mat4x4 Scene::TRSToGLM(const std::vector<double>& translation, const std::vector<double>& rotation, const std::vector<double>& scale)
+{
+    // transfomration order is always TRS
+    glm::mat4x4 identity = glm::mat4x4(1.0f);
+    glm::mat4x4 translateMat = glm::translate(identity, glm::vec3(translation[0], translation[1], translation[2]));
+
+    // rotation (represented in gltf as quaternion)
+    glm::quat quaternion{float(rotation[3]), float(rotation[0]), float(rotation[1]), float(rotation[2])}; // gltf rotations are quarternions
+    glm::mat4x4 rotationMat = glm::mat4x4(quaternion); // convert from quaternion to mat4x4
+    
+    // scale
+    glm::mat4x4 scaleMat = glm::scale(identity, glm::vec3(scale[0], scale[1], scale[2]));
+    return translateMat * rotationMat * scaleMat;
+}
+
+glm::mat4x4 Scene::nodeTransform(const tinygltf::Node& node)
+{
+    if (node.matrix.size() == 16) return matrixToGLM(node.matrix);
+
+    glm::mat4 T(1.0f), R(1.0f), S(1.0f);
+    if (node.translation.size() == 3)
+        T = glm::translate(glm::mat4(1.0f),
+            glm::vec3(node.translation[0], node.translation[1], node.translation[2]));
+    if (node.rotation.size() == 4)
+        R = glm::mat4_cast(glm::quat(float(node.rotation[3]),
+            float(node.rotation[0]), float(node.rotation[1]), float(node.rotation[2])));
+    if (node.scale.size() == 3)
+        S = glm::scale(glm::mat4(1.0f),
+            glm::vec3(node.scale[0], node.scale[1], node.scale[2]));
+    return T * R * S;
+}
+
+
+bool Scene::Recurse(const tinygltf::Model& model, int meshIndex, const tinygltf::Node& node,
+    const glm::mat4x4& parentTransform, glm::mat4x4& meshTransform)
+{
+    const glm::mat4 localTransform = parentTransform * nodeTransform(node);
+
+    if (node.mesh == meshIndex) // if name matches return transform
+    {
+        meshTransform = localTransform;
+        return true;
+    }
+    else if (!node.children.empty())
+    {
+        for (const auto& child : node.children)
+        {
+            if (Recurse(model, meshIndex, model.nodes[child], localTransform, meshTransform))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+// naive parse through all nodes for each mesh TODO: optimize to cache nodes
+void Scene::GetTransformData(const tinygltf::Model& model, int meshIndex, MeshRecord& record, std::vector<glm::mat4x4>& globalTransforms)
+{
+    glm::mat4x4 meshTransform;
+    glm::mat4x4 identity{ 1.0f };
+    for (const auto& node : model.nodes)
+    {
+        if (Recurse(model, meshIndex, node, identity, meshTransform))
+        {
+            // transform found: store transform, update mesh record, and return early
+            record.transformIndex = globalTransforms.size();
+            globalTransforms.push_back(meshTransform);
+            return;
+        }
+    }
 }
 
 /*
@@ -258,7 +350,7 @@ void Scene::GetMaterialData(const tinygltf::Model& model, const tinygltf::Mesh& 
 /*
 * Uploads runtime scene data to resource manager
 */
-void Scene::CreateSceneResources(const std::vector<Vertex>& globalVertices, const std::vector<uint32_t>& globalIndices)
+void Scene::CreateSceneResources(const std::vector<Vertex>& globalVertices, const std::vector<uint32_t>& globalIndices, const std::vector<glm::mat4x4>& globalTransforms)
 {
     // create global vertex and index buffers by uploading globals to resource manager
     BufferDesc vertexBufferDesc
@@ -276,6 +368,14 @@ void Scene::CreateSceneResources(const std::vector<Vertex>& globalVertices, cons
         .allocFlags = 0
     };
     m_indexBuffer = m_resources->Upload<BufferResource>("index_buffer", indexBufferDesc, globalIndices.data(), m_device);
+
+    BufferDesc transformBufferDesc
+    {
+        .size = sizeof(glm::mat4x4) * globalTransforms.size(),
+        .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        .allocFlags = 0
+    };
+    m_transformBuffer = m_resources->Upload<BufferResource>("transform_buffer", transformBufferDesc, globalTransforms.data(), m_device);
 
     // create default texture (white pixel)
     uint32_t pixel = 0xFFFFFFFF;
