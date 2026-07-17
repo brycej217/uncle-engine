@@ -56,7 +56,7 @@ public:
 	const VkDeviceSize& size() const { return m_size; }
 	void* map() const { return m_mapped; }
 
-	void write(void* data, size_t size) { std::memcpy(m_mapped, data, size); }
+	void write(const void* data, size_t size) { std::memcpy(m_mapped, data, size); }
 
 	~Buffer() { reset(); }
 

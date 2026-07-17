@@ -1,16 +1,16 @@
-#include "texture.h"
+#include "image_resource.h"
 
 #include <iostream>
 #include <stb_image.h>
 
-Texture::Texture(const std::string& id, ImageDesc& desc, void* data, const Device* device)
-	: Texture(id, device)
+ImageResource::ImageResource(const std::string& id, const ImageDesc& desc, const void* data, const Device* device)
+	: ImageResource(id, device)
 {
-	m_texture = m_device->createImage(desc, data);
+	m_image = m_device->createImage(desc, data);
 }
 
 // retrieve and create texture from disc using resource id
-bool Texture::doLoad()
+bool ImageResource::doLoad()
 {
 	int width, height, channels;
 	stbi_uc* pixels = stbi_load(GetId().c_str(), &width, &height, &channels, STBI_rgb_alpha);
@@ -39,7 +39,7 @@ bool Texture::doLoad()
 	return true;
 }
 
-bool Texture::doUnload()
+bool ImageResource::doUnload()
 {
 	return false;
 }

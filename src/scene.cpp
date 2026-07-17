@@ -1,6 +1,7 @@
 #include "scene.h"
 
 #include <filesystem>
+#include <unordered_map>
 #include <iostream>
 
 void Scene::Init(const Device* device, ResourceManager* resources)
@@ -12,14 +13,14 @@ void Scene::Init(const Device* device, ResourceManager* resources)
 /*
 * Method which populates scene data as collection of mesh structs
 */
-void Scene::ParseScene(const std::string& scenePath)
+void Scene::LoadGLTF(const std::string& scenePath)
 {
-    // declare gltf loader and scene representation to be parsed
+    // declare gltf objects that will load and represent model of sceen
 	tinygltf::Model model;
 	tinygltf::TinyGLTF loader;
 	std::string err, warn;
 
-    // attempt to load glb file and catch warnings and errors
+    // attempt to load gltf/glb from file and catch warnings and errors
 	bool res = loader.LoadBinaryFromFile(&model, &err, &warn, scenePath);
     if (!warn.empty())
     {
@@ -34,177 +35,268 @@ void Scene::ParseScene(const std::string& scenePath)
         throw std::runtime_error("Failed to load glTF model");
     }
 
-    // process all meshes
-    std::vector<MeshDef> meshDefs;
+    std::vector<Vertex> globalVertices;
+    std::vector<uint32_t> globalIndices;
+
+    // parse through all top level meshes (construct mesh record for each mesh)
+    m_records.reserve(model.meshes.size());
     for (const auto& mesh : model.meshes)
     {
-        std::vector<Vertex> vertices;
-        std::vector<uint32_t> indices;
-        for (const auto& primitive : mesh.primitives)
+        MeshRecord record{ .name = mesh.name.c_str() }; // declare new mesh record to be parsed (link const name)
+        GetMeshData(model, mesh, record, globalVertices, globalIndices); // fill vertex and index vectors
+        GetMaterialData(model, mesh, record); // fill image desc and data to be created later
+        m_records.push_back(std::move(record));
+    }
+
+    // after parsing upload mesh data to resource manager
+    CreateSceneResources(globalVertices, globalIndices);
+}
+
+// construct draw items out of mesh records and return them
+const std::vector<DrawItem> Scene::GetDrawItems() const
+{
+    std::vector<DrawItem> drawItems;
+    drawItems.reserve(m_records.size());
+    for (const auto& record : m_records) // parse through records and create draw commands
+    {
+        DrawItem drawItem
         {
-            // get indices
-            const tinygltf::Accessor& indexAccessor = model.accessors[primitive.indices];
-            const tinygltf::BufferView& indexBufferView = model.bufferViews[indexAccessor.bufferView];
-            const tinygltf::Buffer& indexBuffer = model.buffers[indexBufferView.buffer];
-        
-            // get positions
-            const tinygltf::Accessor& posAccessor = model.accessors[primitive.attributes.at("POSITION")];
-            const tinygltf::BufferView& posBufferView = model.bufferViews[posAccessor.bufferView];
-            const tinygltf::Buffer& posBuffer = model.buffers[posBufferView.buffer];
+            .indexCount = record.indexCount,
+            .instanceCount = 1,
+            .firstIndex = record.firstIndex,
+            .vertexOffset = record.vertexOffset,
+            .firstInstance = 0,
+            .textureIndex = record.textureIndex
+        };
+        drawItems.push_back(drawItem);
+    }
+    return drawItems;
+}
 
-            // get tex coords if available
-            bool hasTexCoords = primitive.attributes.find("TEXCOORD_0") != primitive.attributes.end();
-            const tinygltf::Accessor* texCoordAccessor = nullptr;
-            const tinygltf::BufferView* texCoordBufferView = nullptr;
-            const tinygltf::Buffer* texCoordBuffer = nullptr;
+// construct draw globals struct out of resource pointers and return them
+const DrawGlobals Scene::GetDrawGlobals() const
+{
+    // populate textures field
+    std::vector<ImageResource*> textures;
+    textures.reserve(m_textures.size());
+    for (const auto& texture : m_textures)
+    {
+        textures.push_back(texture.Get());
+    }
 
-            if (hasTexCoords)
+    DrawGlobals drawGlobals
+    {
+        .indexBuffer = m_indexBuffer.Get(),
+        .vertexBuffer = m_vertexBuffer.Get(),
+        .textures = textures
+    };
+
+    return drawGlobals;
+}
+
+/*
+* Parses through mesh primitives to retrieve attribute data and fills in corresponding mesh record members
+*/
+void Scene::GetMeshData(const tinygltf::Model& model, const tinygltf::Mesh& mesh, MeshRecord& record, std::vector<Vertex>& globalVertices, std::vector<uint32_t>& globalIndices)
+{
+    record.vertexOffset = globalVertices.size(); // first vertex corresponding to mesh within global buffer
+    record.firstIndex = globalIndices.size(); // first index corresponding to mesh
+    std::vector<Vertex> vertices; // vertices corresponding to this mesh
+    std::vector<uint32_t> indices; // indices corresponding to this mesh
+
+    // parse through mesh's primitives to fetch accessors which will fetch geometry data
+    for (const auto& primitive : mesh.primitives)
+    {
+        // query global accessors list with primitive's corresponding indices to get pointer to actual data
+        const tinygltf::Accessor& indexAccessor = model.accessors[primitive.indices];
+        const tinygltf::BufferView& indexBufferView = model.bufferViews[indexAccessor.bufferView];
+        const tinygltf::Buffer& indexBuffer = model.buffers[indexBufferView.buffer];
+
+        // query vertex attributes using primitive attribute pointers
+        std::unordered_map<std::string, AttributeData> attributeMap;
+        for (auto& attribute : kAttributes) // attribute list declared as member (POSITION, NORMAL, TANGENT, UV, COLOR)
+        {
+            AttributeData accessorList{};
+            // if attribute not found set attribute map value to nullptr and continue
+            if (primitive.attributes.find(attribute) == primitive.attributes.end())
             {
-                texCoordAccessor = &model.accessors[primitive.attributes.at("TEXCOORD_0")];
-                texCoordBufferView = &model.bufferViews[texCoordAccessor->bufferView];
-                texCoordBuffer = &model.buffers[texCoordBufferView->buffer];
+                attributeMap[attribute] = accessorList;
+                continue;
             }
 
-            uint32_t baseVertex = static_cast<uint32_t>(vertices.size());
+            // otherwise store pointer to buffer data in map
+            accessorList.accessor = &model.accessors[primitive.attributes.at(attribute)];
+            accessorList.bufferView = &model.bufferViews[accessorList.accessor->bufferView];
+            accessorList.buffer = &model.buffers[accessorList.bufferView->buffer];
+            attributeMap[attribute] = accessorList;
+        }
 
-            for (size_t i = 0; i < posAccessor.count; ++i)
-            {
-                Vertex vertex{};
-                
-                const float* pos = reinterpret_cast<const float*>(&posBuffer.data[posBufferView.byteOffset + posAccessor.byteOffset + i * 12]);
-                vertex.position = { pos[0], -pos[1], pos[2] };
+        // note vertex offset which will be added to index data to offset within this mesh's vertex buffer
+        uint32_t vertexOffset = static_cast<uint32_t>(vertices.size());
 
-                if (hasTexCoords)
-                {
-                    const float* texCoord = reinterpret_cast<const float*>(&texCoordBuffer->data[texCoordBufferView->byteOffset + texCoordAccessor->byteOffset + i * 8]);
-                    vertex.uv = { texCoord[0], texCoord[1] };
-                }
-                else
-                {
-                    vertex.uv = { 0.0f, 0.0f };
-                }
+        // loop through all vertex data and add to mesh list
+        for (size_t i = 0; i < attributeMap["POSITION"].accessor->count; ++i)
+        {
+            Vertex vertex{};
 
-                vertex.color = { 1.0f, 1.0f, 1.0f };
-                vertices.push_back(vertex);
-            }
+            // extract position data
+            AttributeData& positionData = attributeMap["POSITION"];
+            if (!positionData.empty()) std::memcpy(&vertex.position, positionData.at(i), sizeof(glm::vec3));
 
-            // get index data
-            const unsigned char* indexData = &indexBuffer.data[indexBufferView.byteOffset + indexAccessor.byteOffset];
-            size_t indexCount = indexAccessor.count;
-            size_t indexStride = 0;
+            // extract normal data
+            AttributeData& normalData = attributeMap["NORMAL"];
+            if (!normalData.empty()) std::memcpy(&vertex.normal, normalData.at(i), sizeof(glm::vec3));
 
+            // extract tangent data
+            AttributeData& tangentData = attributeMap["TANGENT"];
+            if (!tangentData.empty()) std::memcpy(&vertex.tangent, tangentData.at(i), sizeof(glm::vec3));
+
+            // extract uv data
+            AttributeData& uvData = attributeMap["TEXCOORD_0"];
+            if (!uvData.empty()) std::memcpy(&vertex.uv, uvData.at(i), sizeof(glm::vec2));
+
+            // extract color data
+            AttributeData& colorData = attributeMap["COLOR_0"];
+            if (!colorData.empty()) std::memcpy(&vertex.color, colorData.at(i), sizeof(glm::vec3));
+
+            vertices.push_back(vertex); // add vertex to mesh list
+        }
+
+        // now retrieve index data and add vertex offset before adding to index list
+        const unsigned char* indexData = &indexBuffer.data[indexBufferView.byteOffset + indexAccessor.byteOffset];
+        size_t indexCount = indexAccessor.count;
+        indices.reserve(indices.size() + indexCount);
+
+        for (size_t i = 0; i < indexCount; ++i)
+        {
+            uint32_t index = 0;
             if (indexAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT)
             {
-                indexStride = sizeof(uint16_t);
+                index = getIndex<uint16_t>(indexData, i);
             }
             else if (indexAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT)
             {
-                indexStride = sizeof(uint32_t);
+                index = getIndex<uint32_t>(indexData, i);
             }
             else if (indexAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE)
             {
-                indexStride = sizeof(uint8_t);
+                index = getIndex<uint8_t>(indexData, i);
             }
-            else
-            {
-                throw std::runtime_error("Unsupported index component type");
-            }
-
-            indices.reserve(indices.size() + indexCount);
-
-            for (size_t i = 0; i < indexCount; i++)
-            {
-                uint32_t index = 0;
-
-                if (indexAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT)
-                {
-                    index = *reinterpret_cast<const uint16_t*>(indexData + i * indexStride);
-                }
-                else if (indexAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT)
-                {
-                    index = *reinterpret_cast<const uint32_t*>(indexData + i * indexStride);
-                }
-                else if (indexAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE)
-                {
-                    index = *reinterpret_cast<const uint8_t*>(indexData + i * indexStride);
-                }
-
-                indices.push_back(baseVertex + index);
-            }
-            // get texture information
-            const auto* image = GetBaseColorImage(model, primitive);
-
-            MeshDef meshDef
-            {
-                .name = mesh.name,
-                .vertices = std::move(vertices),
-                .indices = std::move(indices),
-            };
-
-            if (image)
-            {
-                ImageDesc imageDesc
-                {
-                    .size = static_cast<VkDeviceSize>(image->image.size()),
-                    .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
-                    .allocFlags = 0,
-                    .format = VK_FORMAT_R8G8B8A8_SRGB,
-                    .layout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
-                    .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
-                    .width = static_cast<uint32_t>(image->width),
-                    .height = static_cast<uint32_t>(image->height),
-                };
-
-                meshDef.imageDesc = imageDesc;
-                meshDef.imageData = (void*)image->image.data();
-                
-            }
-
-            meshDefs.push_back(std::move(meshDef));
+            indices.push_back(vertexOffset + index); // increment index by vertex offset so it can point properly within mesh buffer
         }
     }
 
-    // upload mesh data to resource manager
-    for (auto& meshDef : meshDefs)
-    {
-        auto meshHandle = m_resources->Upload<Mesh>(meshDef.name, meshDef.vertices, meshDef.indices, m_device);
-        m_meshes.push_back(meshHandle);
+    // mesh has completed processing add vectors to global buffers
+    globalVertices.insert(globalVertices.end(), vertices.begin(), vertices.end());
+    globalIndices.insert(globalIndices.end(), indices.begin(), indices.end());
+    
+    record.indexCount = static_cast<uint32_t>(globalIndices.size() - record.firstIndex); // obtain number of vertices corresponding to mesh (TODO: understand)
 
-        // if texture is found then load texture
-        ResourceHandle<Texture> textureHandle;
-        if (!meshDef.texturePath.empty())
+    // store vectors in mesh record
+    record.vertices = std::move(vertices);
+    record.indices = std::move(indices);
+}
+
+// issue: materials are stored per primitive will likely need a different structure to assign material indices to mesh record
+void Scene::GetMaterialData(const tinygltf::Model& model, const tinygltf::Mesh& mesh, MeshRecord& record)
+{
+    // materials are stored per primitive not per mesh so parse through
+    for (const auto& primitive : mesh.primitives)
+    {
+        // retrieve primitive's materials 
+        if (primitive.material < 0 || primitive.material >= static_cast<int>(model.materials.size()))
         {
-            textureHandle = m_resources->Load<Texture>(meshDef.texturePath);
+            record.textureIndex = 0;
+            return;
         }
-        else if (meshDef.imageData)
+
+        // retrieve texture from material
+        const tinygltf::Material& material = model.materials[primitive.material];
+        const int textureIndex = material.pbrMetallicRoughness.baseColorTexture.index;
+
+        if (textureIndex < 0 || textureIndex >= static_cast<int>(model.textures.size()))
         {
-            textureHandle = m_resources->Upload<Texture>(meshDef.name, meshDef.imageDesc, meshDef.imageData, m_device);
+            record.textureIndex = 0;
+            return;
         }
-        m_textures.push_back(textureHandle);
+
+        // retrieve image (source) from texture
+        const tinygltf::Texture& texture = model.textures[textureIndex];
+        if (texture.source < 0 || texture.source >= static_cast<int>(model.images.size()))
+        {
+            record.textureIndex = 0;
+            return;
+        }
+        const auto* image = &model.images[texture.source];
+
+        // image has been retrieved generate image description and store image data to be uploaded to resource manager later
+        if (image)
+        {
+            ImageDesc imageDesc
+            {
+                .size = static_cast<VkDeviceSize>(image->image.size()),
+                .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+                .allocFlags = 0,
+                .format = VK_FORMAT_R8G8B8A8_SRGB,
+                .layout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
+                .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+                .width = static_cast<uint32_t>(image->width),
+                .height = static_cast<uint32_t>(image->height),
+            };
+
+            record.imageDesc = imageDesc;
+            record.imageData = (void*)image->image.data();
+            record.textureIndex = ++m_numTextures;
+        }
+        else
+        {
+            record.textureIndex = 0;
+        }
     }
 }
 
-const tinygltf::Image* Scene::GetBaseColorImage(const tinygltf::Model& model, const tinygltf::Primitive& primitive)
+/*
+* Uploads runtime scene data to resource manager
+*/
+void Scene::CreateSceneResources(const std::vector<Vertex>& globalVertices, const std::vector<uint32_t>& globalIndices)
 {
-    if (primitive.material < 0 || primitive.material >= static_cast<int>(model.materials.size()))
+    // create global vertex and index buffers by uploading globals to resource manager
+    BufferDesc vertexBufferDesc
     {
-        return nullptr;
-    }
+        .size = sizeof(Vertex) * globalVertices.size(),
+        .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        .allocFlags = 0
+    };
+    m_vertexBuffer = m_resources->Upload<BufferResource>("vertex_buffer", vertexBufferDesc, globalVertices.data(), m_device);
 
-    const tinygltf::Material& material = model.materials[primitive.material];
-    const int textureIndex = material.pbrMetallicRoughness.baseColorTexture.index;
-
-    if (textureIndex < 0 || textureIndex >= static_cast<int>(model.textures.size()))
+    BufferDesc indexBufferDesc
     {
-        return nullptr;
-    }
+        .size = sizeof(uint32_t) * globalIndices.size(),
+        .usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+        .allocFlags = 0
+    };
+    m_indexBuffer = m_resources->Upload<BufferResource>("index_buffer", indexBufferDesc, globalIndices.data(), m_device);
 
-    const tinygltf::Texture& texture = model.textures[textureIndex];
-
-    if (texture.source < 0 || texture.source >= static_cast<int>(model.images.size()))
+    // create default texture (white pixel)
+    uint32_t pixel = 0xFFFFFFFF;
+    ImageDesc pixelDesc
     {
-        return nullptr;
-    }
+        .size = sizeof(pixel),
+        .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+        .allocFlags = 0,
+        .format = VK_FORMAT_R8G8B8A8_SRGB,
+        .layout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
+        .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+        .width = 1,
+        .height = 1,
+    };
+    m_textures.push_back(m_resources->Upload<ImageResource>("default_texture", pixelDesc, static_cast<void*>(&pixel), m_device));
 
-    return &model.images[texture.source];
+
+    // create texture resources based on record descriptions
+    for (const auto& record : m_records)
+    {
+        if (record.textureIndex == 0) continue; // skip invalid uploads
+        m_textures.push_back(m_resources->Upload<ImageResource>(record.name, record.imageDesc, record.imageData, m_device));
+    }
 }

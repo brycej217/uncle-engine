@@ -1,21 +1,37 @@
 #version 460
+#extension GL_EXT_scalar_block_layout : require
 
-layout (location = 0) in vec3 inPos; // input attributes to vertex shader from input assembler
-layout (location = 1) in vec3 inColor;
-layout (location = 2) in vec2 inUv;
+// declare vertex struct that comprises vertex ssbo
+struct Vertex 
+{
+    vec3 position;
+    vec3 normal;
+    vec3 tangent;
+    vec2 uv;
+    vec3 color;
+};
 
-layout (location = 0) out vec3 outColor;
-layout (location = 1) out vec2 outUv;
+layout(set = 0, binding = 0, scalar) readonly buffer VertexBuffer 
+{
+    Vertex vertices[];
+};
 
-layout (set = 0, binding = 0) uniform Uniform 
+layout(set = 0, binding = 2) uniform UniformBuffer
 {
     mat4 view;
     mat4 proj;
 };
 
+layout (location = 0) out vec3 outNormal;
+layout (location = 1) out vec2 outUv;
+layout (location = 2) out vec3 outColor;
+
 void main()
 {
-    gl_Position = proj * view * vec4(inPos, 1.0);
-    outColor = inColor;
-    outUv = inUv;
+    Vertex v = vertices[gl_VertexIndex];
+
+    gl_Position = proj * view * vec4(v.position, 1.0);
+    outNormal = v.normal;
+    outColor = v.color;
+    outUv = v.uv;
 }

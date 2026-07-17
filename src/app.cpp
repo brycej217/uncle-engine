@@ -16,9 +16,6 @@ void App::Init()
 	m_device.Init(&m_instance);
 	m_resources.Init(&m_device);
 	m_scene.Init(&m_device, &m_resources);
-
-	// load scene
-	m_scene.ParseScene("C:/Users/bryce/OneDrive/Desktop/Assets/StanfordDragon.glb");
 	m_renderer.Init(m_window, &m_instance, &m_device);
 }
 
@@ -28,6 +25,14 @@ void App::Init()
 void App::Run()
 {
 	auto previousTime = std::chrono::steady_clock::now();
+
+	// load scene and create descriptor sets based on draw data
+	m_scene.LoadGLTF("C:/Users/bryce/OneDrive/Desktop/Assets/stanford_dragon.glb");
+	m_renderer.CreateDescriptorSets(m_scene.GetDrawGlobals());
+
+	// retrieve draw globals and items once at scene load time
+	const auto& drawGlobals = m_scene.GetDrawGlobals();
+	const auto& drawItems = m_scene.GetDrawItems();
 
 	while (!glfwWindowShouldClose(m_window))
 	{
@@ -39,22 +44,9 @@ void App::Run()
 
 		glfwPollEvents();
 
-		// obtain object data from scene and construct draw items
-		std::vector<ResourceHandle<Mesh>> meshes = m_scene.GetMeshes();
-		std::vector<ResourceHandle<Texture>> textures = m_scene.GetTextures();
-		std::vector<DrawItem> drawItems(meshes.size());
-		for (uint32_t i = 0; i < meshes.size(); ++i)
-		{
-			drawItems[i].mesh = meshes[i].Get();
-		};
-		for (uint32_t i = 0; i < textures.size(); ++i)
-		{
-			drawItems[i].texture = textures[i].Get();
-		}
-
-		// upload draw items to renderer
+		// renderer draw items retrieved from scene
 		m_renderer.Update(deltaTime);
-		m_renderer.Render(drawItems);
+		m_renderer.Render(drawGlobals, drawItems);
 	}
 }
 

@@ -5,8 +5,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "utils.h"
-#include "mesh.h"
-#include "texture.h"
+#include "buffer_resource.h"
+#include "image_resource.h"
 
 void Renderer::Init(GLFWwindow* const window, const Instance* instance, const Device* device)
 {
@@ -20,7 +20,6 @@ void Renderer::Init(GLFWwindow* const window, const Instance* instance, const De
 	createPipeline();
 	createRenderingObjects();
 	createSynchronizationObjects();
-	createDescriptorSets();
 }
 
 void Renderer::Update(float deltaTime)
@@ -33,12 +32,12 @@ void Renderer::updateUniforms(float deltaTime)
 	m_time += deltaTime;
 
 	glm::mat4 view = glm::lookAt(
-		glm::vec3(100.0, 100.0f, 100.0f), // eye
-		glm::vec3(0.0f, 0.0f, 0.0f), // look-at
-		glm::vec3(0.0f, 0.0f, 1.0f)  // up
+		glm::vec3(100.0, 50.0f, 200.0f), // eye
+		glm::vec3(0.0f, 50.0f, 0.0f), // look-at
+		glm::vec3(0.0f, 1.0f, 0.0f)  // up
 	);
 
-	view = glm::rotate(view, m_time * glm::radians(45.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+	view = glm::rotate(view, m_time * glm::radians(45.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 	
 	VkExtent2D extent = m_swapchain.GetInfo().extent;
 	float aspect = static_cast<float>(extent.width) / static_cast<float>(extent.height);
@@ -65,64 +64,166 @@ void Renderer::updateUniforms(float deltaTime)
 */
 void Renderer::createPipelineLayout()
 {
-	// create descriptor pool (allocates chunk of GPU memory which can then be suballocated to descriptor sets)
-	// TODO: upgrade from singular uniform buffer
-	std::array<VkDescriptorPoolSize, 2> descriptorPoolSizes
+	// create descriptor set layout (describes shape of descriptor set (type of bindings, num descriptors at each binding, stage flags))
+	std::array<VkDescriptorSetLayoutBinding, 3> bindlessSetLayoutBindings
 	{ {
+		{.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, // binding (slot) 0 of descriptor set will be 1 vertex storage buffer
+		.descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_VERTEX_BIT},
+		{.binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, // binding 1 of descriptor set will be an array containing all textures
+		.descriptorCount = kMaxResources, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT},
+		{.binding = 2, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, // binding 2 (uniform buffer)
+		.descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_VERTEX_BIT}
+	} };
+
+	// create flags for each binding (each binding can be partially bound/updated after bind)
+	std::array<VkDescriptorBindingFlags, 3> bindlessSetLayoutFlags
+	{ {
+			{VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT},
+			{VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT},
+			{VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT},
+	} };
+	VkDescriptorSetLayoutBindingFlagsCreateInfo bindingFlags
+	{
+		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
+		.bindingCount = 3,
+		.pBindingFlags = bindlessSetLayoutFlags.data(),
+	};
+
+	// create descriptor set layout using binding descriptions and flags
+	VkDescriptorSetLayoutCreateInfo bindlessSetLayoutCreateInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+		.pNext = &bindingFlags,
+		.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT, // descriptor sets must be created from pool with update after bind flag
+		.bindingCount = static_cast<uint32_t>(bindlessSetLayoutBindings.size()),
+		.pBindings = bindlessSetLayoutBindings.data(),
+	};
+	VK_CHECK(vkCreateDescriptorSetLayout(m_device->vk(), &bindlessSetLayoutCreateInfo, nullptr, &m_bindlessSetLayout),
+		"Failed to create descriptor set layout");
+
+	// create descriptor pool (allocates chunk of GPU memory which can then be suballocated to descriptor sets)
+	std::array<VkDescriptorPoolSize, 3> descriptorPoolSizes
+	{ {
+		{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1}, // vertex buffer
+		{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxResources}, // textures array
 		{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1}, // specifies across entire pool there will be space for N descriptors
-		{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 100} // set max of 100 textures for now
 	} };
 
 	VkDescriptorPoolCreateInfo descriptorPoolCreateInfo
 	{
 		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-		.maxSets = 100, // specifies that across all maxSets sets there can be N descriptors
+		.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT, // needs to be enabled for any sets that have update after bind
+		.maxSets = 1, // specifies that across all maxSets sets there can be N descriptors
 		.poolSizeCount = static_cast<uint32_t>(descriptorPoolSizes.size()),
-		.pPoolSizes = descriptorPoolSizes.data()
+		.pPoolSizes = descriptorPoolSizes.data(),
 	};
 
-	VK_CHECK(vkCreateDescriptorPool(m_device->vk(), &descriptorPoolCreateInfo, nullptr, &m_descriptorPool), 
+	VK_CHECK(vkCreateDescriptorPool(m_device->vk(), &descriptorPoolCreateInfo, nullptr, &m_descriptorPool),
 		"Failed to create descriptor pool");
-
-	// create descriptor set layout (describes shape of descriptor set (type of bindings, num descriptors at each binding, stage flags))
-	std::array<VkDescriptorSetLayoutBinding, 2> descriptorSetLayoutBindings
-	{ {
-		{.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, // binding (slot) 0 of descriptor set will be 1 uniform buffer descriptor
-		.descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_VERTEX_BIT},
-		{.binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-		.descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT}
-	} };
-	
-	VkDescriptorSetLayoutCreateInfo descriptorSetLayoutCreateInfo
-	{
-		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-		.bindingCount = static_cast<uint32_t>(descriptorSetLayoutBindings.size()),
-		.pBindings = descriptorSetLayoutBindings.data()
-	};
-
-	VK_CHECK(vkCreateDescriptorSetLayout(m_device->vk(), &descriptorSetLayoutCreateInfo, nullptr, &m_descriptorSetLayout),
-		"Failed to create descriptor set layout");
 
 	// PIPELINE LAYOUT
 	// describes what descriptor sets (tables of descriptors + push constants) the pipeline can expect
 	VkPushConstantRange pushConstantRange // represents data that will be placed directly into registers for shader access (?)
 	{
-		.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+		.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
 		.offset = 0,
 		.size = 64
 	};
 
+	std::array<VkDescriptorSetLayout, 1> descriptorSetLayouts{ m_bindlessSetLayout };
 	VkPipelineLayoutCreateInfo pipelineLayoutCreateInfo
 	{
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-		.setLayoutCount = 1,
-		.pSetLayouts = &m_descriptorSetLayout,
+		.setLayoutCount = static_cast<uint32_t>(descriptorSetLayouts.size()),
+		.pSetLayouts = descriptorSetLayouts.data(),
 		.pushConstantRangeCount = 1,
 		.pPushConstantRanges = &pushConstantRange
 	};
 
 	VK_CHECK(vkCreatePipelineLayout(m_device->vk(), &pipelineLayoutCreateInfo, nullptr, &m_geometryPipelineLayout),
 		"Failed to create geometry pipeline layout");
+}
+
+/*
+* Binds actual resources to descriptor sets
+*/
+void Renderer::CreateDescriptorSets(const DrawGlobals& drawGlobals)
+{
+	// allocate descriptor set from pool (contents are still uninitialized)
+	VkDescriptorSetAllocateInfo descriptorSetAllocateInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+		.descriptorPool = m_descriptorPool,
+		.descriptorSetCount = 1, // allocate 2 descriptor sets from the pool of (layout) type
+		.pSetLayouts = &m_bindlessSetLayout
+	};
+
+	VK_CHECK(vkAllocateDescriptorSets(m_device->vk(), &descriptorSetAllocateInfo, &m_bindlessSet),
+		"Failed to allocate descriptor set");
+
+	// write binding 0 with global vertex storage buffer
+	VkDescriptorBufferInfo vertexBufferInfo
+	{
+		.buffer = drawGlobals.vertexBuffer->vk(),
+		.offset = 0,
+		.range = drawGlobals.vertexBuffer->size()
+	};
+	VkWriteDescriptorSet vertexBufferWrite
+	{
+		.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+		.dstSet = m_bindlessSet,
+		.dstBinding = 0, // write binding 0 (slot of vertex buffer)
+		.dstArrayElement = 0, // only contains one vertex buffer
+		.descriptorCount = 1,
+		.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+		.pBufferInfo = &vertexBufferInfo
+	};
+
+	// write binding 1 with all textures
+	std::vector<VkDescriptorImageInfo> imageInfos;
+	imageInfos.reserve(drawGlobals.textures.size());
+	for (const auto& texture : drawGlobals.textures)
+	{
+		VkDescriptorImageInfo imageInfo
+		{
+			.sampler = m_sampler,
+			.imageView = texture->GetView(),
+			.imageLayout = texture->GetLayout(),
+		};
+		imageInfos.push_back(imageInfo);
+	}
+	VkWriteDescriptorSet textureWrite
+	{
+		.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+		.dstSet = m_bindlessSet,
+		.dstBinding = 1,
+		.dstArrayElement = 0,
+		.descriptorCount = static_cast<uint32_t>(drawGlobals.textures.size()),
+		.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+		.pImageInfo = imageInfos.data()
+	};
+
+	// update binding 2 with unfiorm buffer
+	VkDescriptorBufferInfo uniformBufferInfo
+	{
+		.buffer = m_uniformBuffer.vk(),
+		.offset = 0,
+		.range = sizeof(DrawUniforms) // size in bytes used for descriptor update
+	};
+	VkWriteDescriptorSet uniformBufferWrite
+	{
+		.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+		.dstSet = m_bindlessSet,
+		.dstBinding = 2, // write binding 2 (slot of uniform buffer)
+		.dstArrayElement = 0, // only contains one uniform buffer
+		.descriptorCount = 1,
+		.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+		.pBufferInfo = &uniformBufferInfo
+	};
+
+	// write all descriptors
+	std::array<VkWriteDescriptorSet, 3> descriptorWrites = { vertexBufferWrite, textureWrite, uniformBufferWrite };
+	vkUpdateDescriptorSets(m_device->vk(), descriptorWrites.size(), descriptorWrites.data(), 0, nullptr);
 }
 
 /*
@@ -246,33 +347,13 @@ void Renderer::createPipeline()
 		.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, // each separate pair of 3 vertices is a triangle
 	};
 
-	// VERTEX INPUT STATE
-
-	// set up vertex input state (TODO: replace with vertex storage buffer)
-	VkVertexInputBindingDescription vertexBinding
-	{
-		.binding = 0, // binding number that structure describes
-		.stride = sizeof(Vertex),
-		.inputRate = VK_VERTEX_INPUT_RATE_VERTEX // signals that vertex attribute addressing is a function of vertex index
-	};
-
-	auto& vertexAttributes = Vertex::getAttributes();
-	VkPipelineVertexInputStateCreateInfo vertexInputState
-	{
-		.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-		.vertexBindingDescriptionCount = 1, // we are only binding one (type) of vertex buffer for now
-		.pVertexBindingDescriptions = &vertexBinding,
-		.vertexAttributeDescriptionCount = static_cast<uint32_t>(vertexAttributes.size()),
-		.pVertexAttributeDescriptions = vertexAttributes.data()
-	};
-
 	// can just specify rendering attachment format during pipeline creation rather than renderpasses with dynamic rendering
 	VkPipelineRenderingCreateInfo renderingAttachmentInfo
 	{
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
 		.colorAttachmentCount = 1,
 		.pColorAttachmentFormats = &m_swapchain.GetInfo().surfaceFormat.format,
-		.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT, // TODO: query swapchain
+		.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT_S8_UINT, // TODO: query swapchain
 	};
 
 	VkGraphicsPipelineCreateInfo pipelineInfo
@@ -281,7 +362,7 @@ void Renderer::createPipeline()
 		.pNext = &renderingAttachmentInfo, // dynamic rendering
 		.stageCount = static_cast<uint32_t>(shaderStageCreateInfos.size()),
 		.pStages = shaderStageCreateInfos.data(),
-		.pVertexInputState = &vertexInputState,
+		.pVertexInputState = nullptr,
 		.pInputAssemblyState = &inputAssemblyState,
 		.pViewportState = &viewportState,
 		.pRasterizationState = &rasterizationState,
@@ -339,7 +420,7 @@ void Renderer::createRenderingObjects()
 
 	// create depth image render attacheent
 	const VkExtent2D extent = m_swapchain.GetInfo().extent;
-	const VkFormat depthFormat = VK_FORMAT_D32_SFLOAT; // TODO: query instead of hardcoding
+	const VkFormat depthFormat = VK_FORMAT_D32_SFLOAT_S8_UINT; // TODO: query instead of hardcoding
 	ImageDesc depthImageDesc
 	{
 		.size = static_cast<VkDeviceSize>(extent.width) * static_cast<VkDeviceSize>(extent.height) * sizeof(float),
@@ -401,45 +482,10 @@ void Renderer::createSynchronizationObjects()
 	}
 }
 
-void Renderer::createDescriptorSets()
-{
-	// allocate descriptor set from pool (contents are still uninitialized)
-	VkDescriptorSetAllocateInfo descriptorSetAllocateInfo
-	{
-		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-		.descriptorPool = m_descriptorPool,
-		.descriptorSetCount = 1, // allocate 1 descriptor set from the pool of (layout) type
-		.pSetLayouts = &m_descriptorSetLayout
-	};
-
-	VK_CHECK(vkAllocateDescriptorSets(m_device->vk(), &descriptorSetAllocateInfo, &m_descriptorSet),
-		"Failed to allocate descriptor set");
-
-	// write (update) descriptor set with actual resource information
-	VkDescriptorBufferInfo bufferInfo
-	{
-		.buffer = m_uniformBuffer.vk(),
-		.offset = 0,
-		.range = sizeof(DrawUniforms) // size in bytes used for descriptor update
-	};
-
-	VkWriteDescriptorSet write
-	{
-		.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-		.dstSet = m_descriptorSet,
-		.dstBinding = 0, // write binding 0 (slot of uniform buffer)
-		.dstArrayElement = 0, // only contains one uniform buffer
-		.descriptorCount = 1,
-		.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-		.pBufferInfo = &bufferInfo
-	};
-	vkUpdateDescriptorSets(m_device->vk(), 1, &write, 0, nullptr);
-}
-
 /*
 * Conduct render loop (synchronization between CPU, GPU and presentation engine)
 */
-void Renderer::Render(std::vector<DrawItem>& drawItems)
+void Renderer::Render(const DrawGlobals& drawGlobals, const std::vector<DrawItem>& drawItems)
 {
 	Frame& frame = m_frames[m_currentFrame];
 	vkWaitForFences(m_device->vk(), 1, &frame.fence, VK_TRUE, UINT64_MAX); // wait until commands from frame slot are done executing before writing more to command buffer
@@ -460,7 +506,7 @@ void Renderer::Render(std::vector<DrawItem>& drawItems)
 	vkResetCommandBuffer(frame.commandBuffer, 0);
 	beginCommandBuffer(frame.commandBuffer); // begin recording commands
 
-	execute(frame.commandBuffer, imageIndex, drawItems); // DRAW CALL COMMANDS
+	execute(frame.commandBuffer, imageIndex, drawGlobals, drawItems); // DRAW CALL COMMANDS
 
 	vkEndCommandBuffer(frame.commandBuffer); // stop recording commands
 
@@ -515,7 +561,7 @@ void Renderer::Render(std::vector<DrawItem>& drawItems)
 /*
 * Fill command buffer with rendering commands
 */
-void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, std::vector<DrawItem>& drawItems)
+void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, const DrawGlobals& drawGlobals, const std::vector<DrawItem>& drawItems)
 {
 	// bind pipeline (signals to GPU that it can expect certain inputs so it can prepare/optimize)
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_geometryPipeline);
@@ -542,7 +588,7 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, std::vector<Dr
 
 	// describe which specific resources will implement the descriptor set layout interface
 	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_geometryPipelineLayout,
-		0, 1, &m_descriptorSet, 0, nullptr);
+		0, 1, &m_bindlessSet, 0, nullptr);
 
 	// fetch swapchain image 
 	VkImage image = m_swapchain.GetImage(imageIndex);
@@ -588,8 +634,8 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, std::vector<Dr
 		.imageView = m_depthImage.view(),
 		.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
 		.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
-		.storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-		.clearValue = {.depthStencil = {.depth = 1.0}}
+		.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+		.clearValue = {.depthStencil = {.depth = 1.0, .stencil = 0}}
 	};
 
 	VkRenderingInfo renderingInfo
@@ -603,37 +649,17 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, std::vector<Dr
 	};
 	vkCmdBeginRendering(cmd, &renderingInfo);
 
+	// bind draw globals (vertex buffer, index buffer, descriptor sets)
+	VkDeviceSize offset = 0;
+	vkCmdBindIndexBuffer(cmd, drawGlobals.indexBuffer->vk(), offset, VK_INDEX_TYPE_UINT32);
+
 	for (auto& drawItem : drawItems)
 	{
-		// bind specific vertex buffer for this draw
-		VkDeviceSize offset = 0;
-		vkCmdBindVertexBuffers(cmd, 0, 1, &drawItem.mesh->GetVertexBuffer(), &offset);
-		vkCmdBindIndexBuffer(cmd, drawItem.mesh->GetIndexBuffer(), offset, VK_INDEX_TYPE_UINT32);
-
-		// write (update) descriptor set with texture information
-		if (drawItem.texture)
-		{
-			VkDescriptorImageInfo imageInfo
-			{
-				.sampler = m_sampler,
-				.imageView = drawItem.texture->GetView(),
-				.imageLayout = drawItem.texture->GetLayout(),
-			};
-			VkWriteDescriptorSet write
-			{
-				.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-				.dstSet = m_descriptorSet,
-				.dstBinding = 1, // write binding 0 (slot of uniform buffer)
-				.dstArrayElement = 0, // only contains one uniform buffer
-				.descriptorCount = 1,
-				.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-				.pImageInfo = &imageInfo
-			};
-			vkUpdateDescriptorSets(m_device->vk(), 1, &write, 0, nullptr);
-		}
+		// push constant for texture index (for now)
+		vkCmdPushConstants(cmd, m_geometryPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(uint32_t), &drawItem.textureIndex);
 
 		// draw vertices
-		vkCmdDrawIndexed(cmd, drawItem.mesh->GetIndexCount(), 1, 0, 0, 0);
+		vkCmdDrawIndexed(cmd, drawItem.indexCount, drawItem.instanceCount, drawItem.firstInstance, drawItem.vertexOffset, drawItem.firstInstance);
 	}
 
 	// end rendering commands

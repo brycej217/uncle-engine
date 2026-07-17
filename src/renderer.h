@@ -23,8 +23,9 @@ class Renderer
 {
 public:
 	void Init(GLFWwindow* window, const Instance* instance, const Device* device);
-	void Render(std::vector<DrawItem>& drawItems); // render loop function (synchronization draw calls)
+	void Render(const DrawGlobals& drawGlobals, const std::vector<DrawItem>& drawItems); // render loop function (synchronization draw calls)
 	void Update(float deltaTime);
+	void CreateDescriptorSets(const DrawGlobals& drawGlobals);
 
 private:
 	// borrowed handles
@@ -35,9 +36,11 @@ private:
 	Swapchain m_swapchain;
 
 	// vulkan objects
+	const uint32_t kMaxResources = 16384; // clamp to device limit
 	VkDescriptorPool m_descriptorPool;
-	VkDescriptorSetLayout m_descriptorSetLayout;
-	VkDescriptorSet m_descriptorSet;
+	VkDescriptorSetLayout m_bindlessSetLayout;
+
+	VkDescriptorSet m_bindlessSet;
 	VkPipelineLayout m_geometryPipelineLayout;
 
 	VkPipeline m_geometryPipeline;
@@ -45,6 +48,7 @@ private:
 	// per frame rendering objects
 	std::vector<Frame> m_frames;
 	std::vector<VkSemaphore> m_renderFinishedSemaphores;
+	
 	uint32_t kFrames = 2;
 	uint32_t m_currentFrame = 0;
 	float m_time = 0;
@@ -57,8 +61,7 @@ private:
 	void createPipeline();
 	void createRenderingObjects();
 	void createSynchronizationObjects();
-	void createDescriptorSets();
-	void execute(VkCommandBuffer& cmd, uint32_t imageIndex, std::vector<DrawItem>& drawItems); // draw call command recording
+	void execute(VkCommandBuffer& cmd, uint32_t imageIndex, const DrawGlobals& drawGlobals, const std::vector<DrawItem>& drawItems); // draw call command recording
 
 	// command buffer recording methods
 	void beginCommandBuffer(VkCommandBuffer& cmd);

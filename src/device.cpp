@@ -171,6 +171,16 @@ void Device::createLogicalDevice()
 	{
 		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
 		.pNext = &enabled13,
+		.descriptorIndexing = VK_TRUE, // TODO: actually use queries (enables descriptor indexing, update after bind, and nonuniform indexing)
+		.shaderUniformBufferArrayNonUniformIndexing = VK_TRUE, 
+		.shaderSampledImageArrayNonUniformIndexing = VK_TRUE,
+		.shaderStorageBufferArrayNonUniformIndexing = VK_TRUE,
+		.descriptorBindingUniformBufferUpdateAfterBind = VK_TRUE,
+		.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE,
+		.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE,
+		.descriptorBindingPartiallyBound = VK_TRUE,
+		.scalarBlockLayout = VK_TRUE, // allows us to ignore padding (TODO: learn about padding)
+
 	};
 	VkPhysicalDeviceFeatures2 enabledFeatures2
 	{
@@ -339,7 +349,7 @@ Buffer Device::createBuffer(const BufferDesc& desc) const
 	return Buffer(m_allocator, handle, allocation, allocationInfo.size, allocationInfo.pMappedData);
 }
 
-Buffer Device::createBuffer(const BufferDesc& desc, void* data) const
+Buffer Device::createBuffer(const BufferDesc& desc, const void* data) const
 {
 	if (!data) return Buffer{};
 
@@ -438,7 +448,7 @@ Image Device::createImage(const ImageDesc& desc) const
 	return Image(this, m_allocator, handle, viewHandle, allocation, desc, nullptr);
 }
 
-Image Device::createImage(const ImageDesc& desc, void* data) const
+Image Device::createImage(const ImageDesc& desc, const void* data) const
 {
 	if (!data) return Image{};
 
@@ -473,7 +483,7 @@ Image Device::createImage(const ImageDesc& desc, void* data) const
 		.bufferImageHeight = 0,
 		.imageSubresource = 
 		{
-			.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+			.aspectMask = desc.aspect,
 			.mipLevel = 0,
 			.baseArrayLayer = 0,
 			.layerCount = 1,

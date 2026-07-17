@@ -6,20 +6,23 @@
 #include <optional>
 #include <algorithm>
 
+#include "image.h"
 #include "vulkan/vulkan.h"
 #include "glm/glm.hpp"
+#include <tiny_gltf.h>
 
-class Mesh;
-class Texture;
+class BufferResource;
+class ImageResource;
 
-/*
-* Vertex struct
-*/
+// RENDERING STRUCTS
+// Vertex struct
 struct Vertex
 {
-	glm::vec3 position;
-	glm::vec3 color;
-	glm::vec2 uv;
+	glm::vec3 position{ 0.0, 0.0, 0.0 };
+	glm::vec3 normal{0.0, 0.0, 0.0};
+	glm::vec3 tangent{ 0.0, 0.0, 0.0 };
+	glm::vec2 uv{ 0.0, 0.0 };
+	glm::vec3 color{ 1.0, 1.0, 1.0 };
 
 	static const std::array<VkVertexInputAttributeDescription, 3> getAttributes()
 	{
@@ -32,27 +35,38 @@ struct Vertex
 	}
 };
 
-/*
-* Uniform per-draw data
-*/
+// Uniform per-draw data
 struct DrawUniforms
 {
 	glm::mat4 view;
 	glm::mat4 proj;
 };
 
-/*
-* Draw item (contains all information a renderer needs to render an object)
-*/
+// Draw item (contains all information a renderer needs to render an object)
 struct DrawItem
 {
-	Mesh* mesh;
-	Texture* texture;
+	// VkDrawIndexedIndirectCommand
+	uint32_t indexCount;
+	uint32_t instanceCount;
+	uint32_t firstIndex;
+	int32_t vertexOffset;
+	uint32_t firstInstance;
+
+	uint32_t textureIndex;
 };
 
 /*
-* Struct representing presence of queue families and their indices
+* Global bindings for a draw call
 */
+struct DrawGlobals
+{
+	BufferResource* indexBuffer;
+	BufferResource* vertexBuffer;
+	std::vector<ImageResource*> textures;
+};
+
+// VULKAN DEVICE QUERY STRUCTS
+// Struct representing presence of queue families and their indices
 struct QueueFamilyIndices
 {
 	std::optional<uint32_t> graphics;
@@ -61,9 +75,7 @@ struct QueueFamilyIndices
 	std::optional<uint32_t> transfer;
 };
 
-/*
-* Struct encapsulating all queried physical device information
-*/
+// Struct encapsulating all queried physical device information
 struct PhysicalDeviceInfo
 {
 	VkPhysicalDeviceProperties2 properties;
@@ -87,9 +99,7 @@ struct PhysicalDeviceInfo
 	}
 };
 
-/*
-* Struct representing surface capability information
-*/
+// Struct representing surface capability information
 struct SurfaceInfo
 {
 	VkSurfaceCapabilitiesKHR capabilities;
@@ -119,19 +129,54 @@ struct SurfaceInfo
 				return mode;
 			}
 		}
-
+		
 		// if preferred mode cannot be found fall back on FIFO (guaranteed to be implemented)
 		return VK_PRESENT_MODE_FIFO_KHR;
 	}
 };
 
-/*
-* Struct encapsulating swapchain capability information
-*/
+// Struct encapsulating swapchain capability information
 struct SwapchainInfo
 {
 	VkExtent2D extent;
 	VkSurfaceFormatKHR surfaceFormat;
 	VkPresentModeKHR presentMode;
 	uint32_t imageCount;
+};
+
+// SCENE PARSING HELPER STRUCTS
+// mesh definitions for storing and uploads
+struct MeshRecord
+{
+	const std::string name;
+
+	uint32_t indexCount; // num vertices
+	int32_t vertexOffset; // offset in global vertex buffer
+	uint32_t firstIndex; // offset in global index buffer
+
+	std::vector<Vertex> vertices; // copy vectors for potential rt expansion
+	std::vector<uint32_t> indices;
+
+	uint32_t textureIndex; // to be replaced with material index
+
+	void* imageData;
+	ImageDesc imageDesc;
+};
+
+// struct encapsulating all information required for retrieving data from gltf buffers
+struct AttributeData
+{
+	const tinygltf::Accessor* accessor = nullptr;
+	const tinygltf::BufferView* bufferView = nullptr;
+	const tinygltf::Buffer* buffer = nullptr;
+
+	const std::vector<unsigned char>& data() const { return buffer->data; }
+	const bool empty() const { return accessor == nullptr; }
+	std::size_t offset() const { return accessor->byteOffset + bufferView->byteOffset; }
+
+	const unsigned char* at(size_t i) const 
+	{
+		const int stride = accessor->ByteStride(*bufferView);
+		return buffer->data.data() + bufferView->byteOffset + accessor->byteOffset + i * static_cast<size_t>(stride);
+	}
 };
