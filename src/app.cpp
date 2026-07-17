@@ -27,7 +27,9 @@ void App::Run()
 	auto previousTime = std::chrono::steady_clock::now();
 
 	// load scene and create descriptor sets based on draw data
-	m_scene.LoadGLTF("C:/Users/bryce/OneDrive/Desktop/Assets/stanford_dragon.glb");
+	//m_scene.LoadGLTF("C:/Users/bryce/OneDrive/Desktop/Assets/glTF-Sample-Assets/Models/Sponza/glTF/Sponza.gltf");
+	//m_scene.LoadGLTF("C:/Users/bryce/OneDrive/Desktop/Assets/stanford_dragon.glb");
+	m_scene.LoadGLTF("C:/Users/bryce/OneDrive/Desktop/Assets/glTF-Sample-Assets/Models/SciFiHelmet/glTF/SciFiHelmet.gltf");
 	m_renderer.CreateDescriptorSets(m_scene.GetDrawGlobals());
 
 	// retrieve draw globals and items once at scene load time

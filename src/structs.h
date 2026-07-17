@@ -23,16 +23,6 @@ struct Vertex
 	glm::vec3 tangent{ 0.0, 0.0, 0.0 };
 	glm::vec2 uv{ 0.0, 0.0 };
 	glm::vec3 color{ 1.0, 1.0, 1.0 };
-
-	static const std::array<VkVertexInputAttributeDescription, 3> getAttributes()
-	{
-		return 
-		{ { // double brace: array wraps C-style array, need brace initialization for std::array and C-style array (2)
-			{.location = 0, .binding = 0, .format = VK_FORMAT_R32G32B32_SFLOAT, .offset = offsetof(Vertex, position)},
-			{.location = 1, .binding = 0, .format = VK_FORMAT_R32G32B32_SFLOAT, .offset = offsetof(Vertex, color)},
-			{.location = 2, .binding = 0, .format = VK_FORMAT_R32G32_SFLOAT, .offset = offsetof(Vertex, uv)}
-		} };
-	}
 };
 
 // Uniform per-draw data
@@ -53,6 +43,7 @@ struct DrawItem
 	uint32_t firstInstance;
 
 	uint32_t textureIndex;
+	uint32_t transformIndex;
 };
 
 /*
@@ -63,7 +54,13 @@ struct DrawGlobals
 	BufferResource* indexBuffer;
 	BufferResource* vertexBuffer;
 	BufferResource* transformBuffer;
+	BufferResource* lightBuffer;
 	std::vector<ImageResource*> textures;
+};
+
+struct Light
+{
+	uint32_t transformIndex;
 };
 
 // VULKAN DEVICE QUERY STRUCTS

@@ -6,6 +6,7 @@ layout(set = 0, binding = 1) uniform sampler2D textures[];
 layout(push_constant) uniform PushConstants
 {
     uint textureIndex;
+    uint transformIndex;
 } pc;
 
 layout(location = 0) in vec3 inNormal;
