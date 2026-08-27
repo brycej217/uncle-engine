@@ -7,7 +7,6 @@
 #include <typeindex>
 
 #include "resource.h"
-#include "resource_handle.h"
 
 class Device;
 
@@ -25,23 +24,16 @@ public:
 private:
 	const Device* m_device;
 
-	// struct representing handle to resource and current number of references to resource
-	struct ResourceData
-	{
-		std::shared_ptr<Resource> resource;
-		int refCount;
-	};
-
 	// two-level map sorting first by type then by id
 	std::unordered_map<std::type_index, 
-		std::unordered_map<std::string, ResourceData>> resources;
+		std::unordered_map<std::string, std::shared_ptr<Resource>>> resources;
 
 public:
 	/*
 	* Load resource from collection or from disk (signals ownership, returns handle, and increments reference counts)
 	*/
-	template <typename T>
-	ResourceHandle<T> Load(const std::string& resourceId)
+	template <typename T, typename... Args>
+	std::weak_ptr<T> CreateResource(const std::string& resourceId, Args&&... args)
 	{
 		// first check cache to see if resource has already been loaded
 		auto& typeResources = resources[std::type_index(typeid(T))]; // access via typeid (indexable typeid)
@@ -49,70 +41,33 @@ public:
 
 		if (it != typeResources.end())
 		{
-			it->second.refCount++;
-			return ResourceHandle<T>(resourceId, this);
+			return std::static_pointer_cast<T>(it->second); // converts shared_ptr<Base> to weak_ptr<Derived>
 		}
 
-		// otherwise load resource (from disk, etc.) and construct resource object
-		auto resource = std::make_shared<T>(resourceId, m_device);
-
-		if (!resource->Load()) // if loading failed fallback to null handle
-		{
-			return ResourceHandle<T>();
-		}
+		// otherwise create resource (from disk, etc.) and construct resource object
+		std::shared_ptr<T> resource = std::make_shared<T>(resourceId, std::forward<Args>(args)...);
 
 		// resource successfully loaded, track it in resource manager
-		typeResources.emplace(resourceId, ResourceData{ resource, 1 });
-
-		return ResourceHandle<T>(resourceId, this);
-	}
-
-	/*
-	* Upload runtime data to resource manager to construct a resource using resource's constructor
-	*/
-	template <typename T, typename... Args>
-	ResourceHandle<T> Upload(const std::string& resourceId, Args&&... args)
-	{
-		// first check cache to see if resource has already been loaded
-		auto& typeResources = resources[std::type_index(typeid(T))]; // access via typeid (indexable typeid)
-		auto it = typeResources.find(resourceId);
-
-		if (it != typeResources.end())
-		{
-			it->second.refCount++;
-			return ResourceHandle<T>(resourceId, this);
-		}
-
-		// otherwise forward arguments to resource's constructor
-		auto resource = std::make_shared<T>(resourceId, std::forward<Args>(args)...);
-
-		// track newly uploaded resource in resource manager
-		typeResources.emplace(resourceId, ResourceData{ resource, 1 });
-
-		return ResourceHandle<T>(resourceId, this);
+		typeResources.emplace(resourceId, resource);
+		return resource;
 	}
 
 	/*
 	* Get resource from resource manager (assumes has already been loaded / pointer calling it is valid) 
 	*/
 	template <typename T>
-	T* GetResource(const std::string& resourceId) const
+	std::weak_ptr<T> GetResource(const std::string& resourceId) const
 	{
 		// search for resource type map
-		auto typeIt = resources.find(std::type_index(typeid(T)));
-		if (typeIt == resources.end()) 
-		{
-			return nullptr;
-		}
-		const auto& typeResources = typeIt->second;
+		auto& typeResources = resources[std::type_index(typeid(T))]; // access via typeid (indexable typeid)
+		auto it = typeResources.find(resourceId);
 
 		// resource type map found now search for specific resource
-		auto it = typeResources.find(resourceId);
 		if (it != typeResources.end()) 
 		{
-			return static_cast<T*>(it->second.resource.get());
+			return it->second;
 		}
-		return nullptr;
+		return {}; // weak_ptr has no nullptr constructor so return {} for an empty weak_ptr
 	}
 
 	/*
@@ -129,38 +84,21 @@ public:
 	* Removes resource from collection (decrements reference counts)
 	*/
 	template <typename T>
-	void Release(const std::string& resourceId)
+	void Destroy(const std::string& resourceId)
 	{
 		// find resource and decrement ref count
 		auto& typeResources = resources[std::type_index(typeid(T))]; // access via typeid (indexable typeid)
 		auto it = typeResources.find(resourceId);
 
-		if (it != typeResources.end())
-		{
-			it->second.refCount--;
-		}
-
-		// if resource has no remaining references remove it
-		if (it->second.refCount <= 0)
-		{
-			it->second.resource->Unload();
-			typeResources.erase(it);
-		}
+		// get resource to clean up and remove it from the map
+		typeResources.erase(it);
 	}
 
 	/*
 	* Unloads everything in case of emergencies
 	*/
-	void UnloadAll()
+	void DestroyAll()
 	{
-		for (auto& type_map : resources)
-		{
-			for (auto& resourceData : type_map.second)
-			{
-				resourceData.second.resource->Unload();
-			}
-			type_map.second.clear();
-		}
 		resources.clear();
 	}
 };

@@ -39,19 +39,19 @@ const std::vector<DrawItem> Scene::GetDrawItems() const
 const DrawGlobals Scene::GetDrawGlobals() const
 {
     // populate textures field
-    std::vector<ImageResource*> textures;
+    std::vector<std::weak_ptr<ImageResource>> textures;
     textures.reserve(m_textures.size());
     for (const auto& texture : m_textures)
     {
-        textures.push_back(texture.Get());
+        textures.push_back(std::move(texture));
     }
 
     DrawGlobals drawGlobals
     {
-        .indexBuffer = m_indexBuffer.Get(),
-        .vertexBuffer = m_vertexBuffer.Get(),
-        .transformBuffer = m_transformBuffer.Get(),
-        .textures = textures
+        .vertexBuffer = std::move(m_vertexBuffer),
+        .indexBuffer = std::move(m_indexBuffer),
+        .transformBuffer = std::move(m_transformBuffer),
+        .textures = std::move(textures)
     };
 
     return drawGlobals;
@@ -413,7 +413,7 @@ void Scene::CreateSceneResources(const std::vector<Vertex>& globalVertices, cons
         .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
         .allocFlags = 0
     };
-    m_vertexBuffer = m_resources->Upload<BufferResource>("vertex_buffer", vertexBufferDesc, globalVertices.data(), m_device);
+    m_vertexBuffer = m_resources->CreateResource<BufferResource>("vertex_buffer", vertexBufferDesc, globalVertices.data(), m_device);
 
     BufferDesc indexBufferDesc
     {
@@ -421,7 +421,7 @@ void Scene::CreateSceneResources(const std::vector<Vertex>& globalVertices, cons
         .usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
         .allocFlags = 0
     };
-    m_indexBuffer = m_resources->Upload<BufferResource>("index_buffer", indexBufferDesc, globalIndices.data(), m_device);
+    m_indexBuffer = m_resources->CreateResource<BufferResource>("index_buffer", indexBufferDesc, globalIndices.data(), m_device);
 
     BufferDesc transformBufferDesc
     {
@@ -429,7 +429,7 @@ void Scene::CreateSceneResources(const std::vector<Vertex>& globalVertices, cons
         .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
         .allocFlags = 0
     };
-    m_transformBuffer = m_resources->Upload<BufferResource>("transform_buffer", transformBufferDesc, globalTransforms.data(), m_device);
+    m_transformBuffer = m_resources->CreateResource<BufferResource>("transform_buffer", transformBufferDesc, globalTransforms.data(), m_device);
 
     BufferDesc lightBufferDesc
     {
@@ -437,7 +437,7 @@ void Scene::CreateSceneResources(const std::vector<Vertex>& globalVertices, cons
         .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
         .allocFlags = 0
     };
-    m_lightBuffer = m_resources->Upload<BufferResource>("lights_buffer", transformBufferDesc, globalLights.data(), m_device);
+    m_lightBuffer = m_resources->CreateResource<BufferResource>("lights_buffer", transformBufferDesc, globalLights.data(), m_device);
 
 
     // create default texture (white pixel)
@@ -453,13 +453,13 @@ void Scene::CreateSceneResources(const std::vector<Vertex>& globalVertices, cons
         .width = 1,
         .height = 1,
     };
-    m_textures.push_back(m_resources->Upload<ImageResource>("default_texture", pixelDesc, static_cast<void*>(&pixel), m_device));
+    m_textures.push_back(m_resources->CreateResource<ImageResource>("default_texture", pixelDesc, static_cast<void*>(&pixel), m_device));
 
 
     // create texture resources based on record descriptions
     for (const auto& record : m_records)
     {
         if (record.textureIndex == 0) continue; // skip invalid uploads
-        m_textures.push_back(m_resources->Upload<ImageResource>(record.name, record.imageDesc, record.imageData, m_device));
+        m_textures.push_back(m_resources->CreateResource<ImageResource>(record.name, record.imageDesc, record.imageData, m_device));
     }
 }

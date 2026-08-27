@@ -5,6 +5,7 @@
 #include <array>
 #include <optional>
 #include <algorithm>
+#include <memory>
 
 #include "image.h"
 #include "vulkan/vulkan.h"
@@ -51,11 +52,11 @@ struct DrawItem
 */
 struct DrawGlobals
 {
-	BufferResource* indexBuffer;
-	BufferResource* vertexBuffer;
-	BufferResource* transformBuffer;
-	BufferResource* lightBuffer;
-	std::vector<ImageResource*> textures;
+	std::weak_ptr<BufferResource> vertexBuffer;
+	std::weak_ptr<BufferResource> indexBuffer;
+	std::weak_ptr<BufferResource> transformBuffer;
+	std::weak_ptr<BufferResource> lightBuffer;
+	std::vector<std::weak_ptr<ImageResource>> textures;
 };
 
 struct Light

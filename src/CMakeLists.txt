@@ -42,7 +42,6 @@ set(ECS_HEADERS
     ecs/entity.h
     ecs/component.h
     ecs/resource.h
-    ecs/resource_handle.h
     ecs/resource_manager.h
     ecs/buffer_resource.h
     ecs/image_resource.h

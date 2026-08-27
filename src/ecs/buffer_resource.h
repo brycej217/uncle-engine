@@ -14,7 +14,7 @@ public:
 		: Resource(id)
 		, m_device{device}
 	{};
-	~BufferResource() override { Unload(); }
+	~BufferResource() override;
 
 	// upload constructor
 	BufferResource(const std::string& id, const BufferDesc& desc, const void* data, const Device* device);
@@ -23,10 +23,6 @@ public:
 	const VkBuffer& vk() const { return m_buffer.vk(); }
 	const VkDeviceSize size() const { return m_buffer.size(); }
 	const uint32_t GetCount() const { return m_count; }
-
-protected:
-	bool doLoad() override;
-	bool doUnload() override;
 
 private:
 	const Device* m_device; // borrowed handle

@@ -3,6 +3,10 @@
 #include <iostream>
 #include <stb_image.h>
 
+ImageResource::~ImageResource()
+{
+}
+
 ImageResource::ImageResource(const std::string& id, const ImageDesc& desc, const void* data, const Device* device)
 	: ImageResource(id, device)
 {
@@ -10,6 +14,7 @@ ImageResource::ImageResource(const std::string& id, const ImageDesc& desc, const
 }
 
 // retrieve and create texture from disc using resource id
+/*
 bool ImageResource::doLoad()
 {
 	int width, height, channels;
@@ -37,9 +42,4 @@ bool ImageResource::doLoad()
 	m_device->createImage(imageDesc, pixels);
 	stbi_image_free(pixels);
 	return true;
-}
-
-bool ImageResource::doUnload()
-{
-	return false;
-}
+}*/

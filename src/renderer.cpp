@@ -168,9 +168,9 @@ void Renderer::CreateDescriptorSets(const DrawGlobals& drawGlobals)
 	// write binding 0 with global vertex storage buffer
 	VkDescriptorBufferInfo vertexBufferInfo
 	{
-		.buffer = drawGlobals.vertexBuffer->vk(),
+		.buffer = drawGlobals.vertexBuffer.lock()->vk(),
 		.offset = 0,
-		.range = drawGlobals.vertexBuffer->size()
+		.range = drawGlobals.vertexBuffer.lock()->size()
 	};
 	VkWriteDescriptorSet vertexBufferWrite
 	{
@@ -191,8 +191,8 @@ void Renderer::CreateDescriptorSets(const DrawGlobals& drawGlobals)
 		VkDescriptorImageInfo imageInfo
 		{
 			.sampler = m_sampler,
-			.imageView = texture->GetView(),
-			.imageLayout = texture->GetLayout(),
+			.imageView = texture.lock()->GetView(),
+			.imageLayout = texture.lock()->GetLayout(),
 		};
 		imageInfos.push_back(imageInfo);
 	}
@@ -228,9 +228,9 @@ void Renderer::CreateDescriptorSets(const DrawGlobals& drawGlobals)
 	// update binding 2 with transform buffer
 	VkDescriptorBufferInfo transformBufferInfo
 	{
-		.buffer = drawGlobals.transformBuffer->vk(),
+		.buffer = drawGlobals.transformBuffer.lock()->vk(),
 		.offset = 0,
-		.range = drawGlobals.transformBuffer->size()
+		.range = drawGlobals.transformBuffer.lock()->size()
 	};
 	VkWriteDescriptorSet transformBufferWrite
 	{
@@ -673,7 +673,7 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, const DrawGlob
 
 	// bind draw globals (vertex buffer, index buffer, descriptor sets)
 	VkDeviceSize offset = 0;
-	vkCmdBindIndexBuffer(cmd, drawGlobals.indexBuffer->vk(), offset, VK_INDEX_TYPE_UINT32);
+	vkCmdBindIndexBuffer(cmd, drawGlobals.indexBuffer.lock()->vk(), offset, VK_INDEX_TYPE_UINT32);
 
 	for (auto& drawItem : drawItems)
 	{

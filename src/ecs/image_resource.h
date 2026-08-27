@@ -13,7 +13,7 @@ public:
 		: Resource(id) 
 		, m_device{device}
 	{};
-	~ImageResource() override { Unload(); }
+	~ImageResource() override;
 
 	// upload constructor
 	ImageResource(const std::string& id, const ImageDesc& desc, const void* data, const Device* device);
@@ -21,10 +21,6 @@ public:
 	// accessor methods
 	const VkImageView GetView() const { return m_image.view(); }
 	const VkImageLayout GetLayout() const { return m_image.layout(); }
-
-protected:
-	bool doLoad() override;
-	bool doUnload() override;
 
 private:
 	const Device* m_device = nullptr; // borrowed handle

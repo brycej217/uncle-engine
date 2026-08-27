@@ -7,13 +7,6 @@ BufferResource::BufferResource(const std::string& id, const BufferDesc& desc, co
 	m_count = 0; // TODO: find some way to input count
 }
 
-// TODO: path loading based on resource id
-bool BufferResource::doLoad()
+BufferResource::~BufferResource()
 {
-	return true;
-}
-
-bool BufferResource::doUnload()
-{
-	return false;
 }

@@ -28,13 +28,13 @@ private:
 	std::vector<MeshRecord> m_records;
 
 	uint32_t m_numTextures = 0;
-	std::vector<ResourceHandle<ImageResource>> m_textures;
+	std::vector<std::weak_ptr<ImageResource>> m_textures;
 
 	// handles to global vertex and index buffers
-	ResourceHandle<BufferResource> m_vertexBuffer;
-	ResourceHandle<BufferResource> m_indexBuffer;
-	ResourceHandle<BufferResource> m_transformBuffer;
-	ResourceHandle<BufferResource> m_lightBuffer;
+	std::weak_ptr<BufferResource> m_vertexBuffer;
+	std::weak_ptr<BufferResource> m_indexBuffer;
+	std::weak_ptr<BufferResource> m_transformBuffer;
+	std::weak_ptr<BufferResource> m_lightBuffer;
 
 	// declare list of primitive attributes to query and potentially add to a map of attributes
 	static constexpr std::array<const char*, 5> kAttributes{ "POSITION", "NORMAL", "TANGENT", "TEXCOORD_0", "COLOR_0" };
