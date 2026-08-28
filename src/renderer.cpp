@@ -689,7 +689,7 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, const DrawGlob
 		vkCmdPushConstants(cmd, m_geometryPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PushConstants), &pushConstant);
 
 		// draw vertices
-		vkCmdDrawIndexed(cmd, drawItem.indexCount, drawItem.instanceCount, drawItem.firstInstance, drawItem.vertexOffset, drawItem.firstInstance);
+		vkCmdDrawIndexed(cmd, drawItem.indexCount, drawItem.instanceCount, drawItem.firstIndex, drawItem.vertexOffset, drawItem.firstInstance);
 	}
 
 	// end rendering commands

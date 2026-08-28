@@ -36,6 +36,7 @@ set(ECS_SOURCES
     ecs/resource_manager.cpp 
     ecs/buffer_resource.cpp
     ecs/image_resource.cpp
+    ecs/mesh_resource.cpp
 )
 
 set(ECS_HEADERS
@@ -45,6 +46,7 @@ set(ECS_HEADERS
     ecs/resource_manager.h
     ecs/buffer_resource.h
     ecs/image_resource.h
+    ecs/mesh_resource.h
 )
 
 add_executable(UncleEngine
@@ -54,7 +56,8 @@ add_executable(UncleEngine
     ${ECS_HEADERS}
 )
 
-source_group("ECS" FILES ${ECS_SOURCES} ${ECS_HEADERS})
+source_group("ECS\\Source Files" FILES ${ECS_SOURCES})
+source_group("ECS\\Header Files" FILES ${ECS_HEADERS})
 source_group("Source Files" FILES ${CORE_SOURCES})
 source_group("Header Files" FILES ${CORE_HEADERS})
 

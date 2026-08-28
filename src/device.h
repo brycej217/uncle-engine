@@ -30,6 +30,7 @@ public:
 	// resource creation factory functions
 	Buffer createBuffer(const BufferDesc& desc) const;
 	Buffer createBuffer(const BufferDesc& desc, const void* data) const;
+	void resizeBuffer(Buffer& buffer, const VkDeviceSize addedSize, const void* data) const;
 	Image createImage(const ImageDesc& desc) const;
 	Image createImage(const ImageDesc& desc, const void* data) const;
 	void transitionImageLayout(VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout, VkImageAspectFlags aspectMask) const;

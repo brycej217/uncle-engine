@@ -64,6 +64,11 @@ struct Light
 	uint32_t transformIndex;
 };
 
+struct LightData
+{
+	glm::mat4x4 transform;
+};
+
 // VULKAN DEVICE QUERY STRUCTS
 // Struct representing presence of queue families and their indices
 struct QueueFamilyIndices
@@ -161,6 +166,21 @@ struct MeshRecord
 
 	void* imageData;
 	ImageDesc imageDesc;
+};
+
+/*
+* struct containing raw mesh data (transform, vertices, inidces, material/texture)
+*/
+struct MeshData
+{
+	std::string name;
+	glm::mat4x4 transform;
+	std::vector<Vertex> vertices;
+	std::vector<uint32_t> indices;
+	void* texture = nullptr;
+	uint32_t texSize;
+	uint32_t texWidth;
+	uint32_t texHeight;
 };
 
 // struct encapsulating all information required for retrieving data from gltf buffers

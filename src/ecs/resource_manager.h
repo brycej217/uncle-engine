@@ -7,6 +7,10 @@
 #include <typeindex>
 
 #include "resource.h"
+#include "structs.h"
+#include "buffer_resource.h"
+#include "image_resource.h"
+#include "glm/glm.hpp"
 
 class Device;
 
@@ -19,7 +23,19 @@ class Device;
 class ResourceManager
 {
 public:
+	// reserved resource getters
+	std::weak_ptr<BufferResource> GetVertexBuffer() const { return m_vertexBuffer; }
+	std::weak_ptr<BufferResource> GetIndexBuffer() const { return m_indexBuffer; }
+	std::weak_ptr<BufferResource> GetTransformBuffer() const { return m_transformBuffer; }
+	std::weak_ptr<BufferResource> GetLightBuffer() const { return m_lightBuffer; }
+	std::vector<std::weak_ptr<ImageResource>> GetTextures() const;
+
 	void Init(const Device* device);
+
+	// reserved resource modification functions
+	void AddGeometry(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices, DrawItem& drawItem);
+	uint32_t AddTransform(const glm::mat4x4 transform);
+	uint32_t AddTexture(void* data, uint32_t width, uint32_t height);
 
 private:
 	const Device* m_device;
@@ -27,6 +43,13 @@ private:
 	// two-level map sorting first by type then by id
 	std::unordered_map<std::type_index, 
 		std::unordered_map<std::string, std::shared_ptr<Resource>>> resources;
+
+	// reserved resources
+	std::weak_ptr<BufferResource> m_vertexBuffer;
+	std::weak_ptr<BufferResource> m_indexBuffer;
+	std::weak_ptr<BufferResource> m_transformBuffer;
+	std::weak_ptr<BufferResource> m_lightBuffer;
+	std::vector<std::weak_ptr<ImageResource>> m_textures;
 
 public:
 	/*

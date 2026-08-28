@@ -24,6 +24,9 @@ public:
 	const VkDeviceSize size() const { return m_buffer.size(); }
 	const uint32_t GetCount() const { return m_count; }
 
+	// modifier methods
+	void Resize(const VkDeviceSize addedSize, void* data);
+
 private:
 	const Device* m_device; // borrowed handle
 

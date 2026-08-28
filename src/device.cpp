@@ -346,12 +346,12 @@ Buffer Device::createBuffer(const BufferDesc& desc) const
 	VK_CHECK(vmaCreateBuffer(m_allocator, &bufferCreateInfo, &allocCreateInfo, &handle, &allocation, &allocationInfo),
 		"Failed to create buffer");
 
-	return Buffer(m_allocator, handle, allocation, allocationInfo.size, allocationInfo.pMappedData);
+	return Buffer(m_allocator, handle, allocation, allocationInfo.size, allocationInfo.pMappedData, desc);
 }
 
 Buffer Device::createBuffer(const BufferDesc& desc, const void* data) const
 {
-	if (!data) return Buffer{};
+	if (!data) return createBuffer(desc);
 
 	BufferDesc stagingBufferDesc // staging buffer must have exposed handle and be host writable
 	{
@@ -385,6 +385,55 @@ Buffer Device::createBuffer(const BufferDesc& desc, const void* data) const
 	endCommandBuffer(commandBuffer); // submit command buffer
 
 	return dstBuffer;
+}
+
+/*
+* Expands input buffer by addedSize and optionally expands it using new data
+*/
+void Device::resizeBuffer(Buffer& buffer, const VkDeviceSize addedSize, const void* data) const
+{
+	// create buffer with new desc
+	BufferDesc addedBufferDesc
+	{
+		.size = addedSize,
+		.usage = buffer.desc().usage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+		.allocFlags = 0
+	};
+	Buffer addedDataBuffer = createBuffer(addedBufferDesc, data);
+
+
+	// create empty resized buffer to be copied into
+	BufferDesc resizedBufferDesc
+	{
+		.size = buffer.desc().size + addedSize,
+		.usage = buffer.desc().usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+		.allocFlags = 0,
+		.typeSize = buffer.desc().typeSize
+	};
+
+	Buffer resizedBuffer = createBuffer(resizedBufferDesc);
+
+	// copy both into largerBuffer
+	VkCommandBuffer commandBuffer = createCommandBuffer();
+
+	VkBufferCopy copyRegionOld
+	{
+		.srcOffset = 0,
+		.dstOffset = 0,
+		.size = buffer.desc().size
+	};
+	VkBufferCopy copyRegionNew
+	{
+		.srcOffset = 0,
+		.dstOffset = buffer.desc().size,
+		.size = addedSize
+	};
+
+	vkCmdCopyBuffer(commandBuffer, buffer.vk(), resizedBuffer.vk(), 1, &copyRegionOld);
+	vkCmdCopyBuffer(commandBuffer, addedDataBuffer.vk(), resizedBuffer.vk(), 1, &copyRegionNew);
+
+	endCommandBuffer(commandBuffer);
+	buffer = std::move(resizedBuffer);
 }
 
 Image Device::createImage(const ImageDesc& desc) const

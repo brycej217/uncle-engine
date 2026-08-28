@@ -4,7 +4,13 @@ BufferResource::BufferResource(const std::string& id, const BufferDesc& desc, co
 	: BufferResource(id, device)
 {
 	m_buffer = m_device->createBuffer(desc, data);
-	m_count = 0; // TODO: find some way to input count
+	m_count = m_buffer.count();
+}
+
+void BufferResource::Resize(const VkDeviceSize addedSize, void* data)
+{
+	m_device->resizeBuffer(m_buffer, addedSize, data);
+	m_count = m_buffer.count();
 }
 
 BufferResource::~BufferResource()

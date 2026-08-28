@@ -13,6 +13,7 @@ struct BufferDesc
 	VkDeviceSize size; // size is just a typedef for uint64_t
 	VkBufferUsageFlags usage;
 	VmaAllocationCreateFlags allocFlags; // specifies memory properties for allocation (mapped, sequential write, etc.)
+	VkDeviceSize typeSize;
 };
 
 class Buffer
@@ -35,6 +36,7 @@ public:
 		, m_allocation{ std::exchange(other.m_allocation, nullptr) }
 		, m_size{ std::exchange(other.m_size, 0) }
 		, m_mapped { std::exchange(other.m_mapped, nullptr) }
+		, m_desc{ std::exchange(other.m_desc, {}) }
 	{}
 
 	Buffer& operator=(Buffer&& other) noexcept
@@ -47,6 +49,7 @@ public:
 			m_allocation = std::exchange(other.m_allocation, nullptr);
 			m_size = std::exchange(other.m_size, 0);
 			m_mapped = std::exchange(other.m_mapped, nullptr);
+			m_desc = std::exchange(other.m_desc, {});
 		}
 		return *this;
 	}
@@ -54,7 +57,9 @@ public:
 	// helper get functions
 	const VkBuffer& vk() const { return m_handle; }
 	const VkDeviceSize& size() const { return m_size; }
+	const uint32_t count() const { return m_desc.typeSize != 0 ? m_desc.size / m_desc.typeSize : 0; }
 	void* map() const { return m_mapped; }
+	const BufferDesc& desc() const { return m_desc; }
 
 	void write(const void* data, size_t size) { std::memcpy(m_mapped, data, size); }
 
@@ -66,14 +71,16 @@ private:
 	VmaAllocation m_allocation = nullptr; // used for memory access
 	VkDeviceSize m_size = 0;
 	void* m_mapped = nullptr;
+	BufferDesc m_desc{};
 
 	// private constructor used by device factory function
-	Buffer(VmaAllocator allocator, VkBuffer handle, VmaAllocation allocation, VkDeviceSize size, void* mapped)
+	Buffer(VmaAllocator allocator, VkBuffer handle, VmaAllocation allocation, VkDeviceSize size, void* mapped, BufferDesc desc)
 		: m_allocator{ allocator }
 		, m_handle{ handle }
 		, m_allocation{ allocation } 
 		, m_size {size}
 		, m_mapped {mapped}
+		, m_desc {desc}
 	{}
 
 	void reset() // move destruction to reset function to allow for destruction while object is alive
