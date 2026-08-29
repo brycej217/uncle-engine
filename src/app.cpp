@@ -5,6 +5,7 @@
 
 #include "app.h"
 #include "structs.h"
+#include "config.h"
 
 /*
 * Initialize app
@@ -15,7 +16,8 @@ void App::Init()
 	m_instance.Init(m_window);
 	m_device.Init(&m_instance);
 	m_resources.Init(&m_device);
-	m_scene.Init(&m_device, &m_resources);
+	m_loader.Init(&m_device, &m_resources);
+	m_camera.Init(m_window);
 	m_renderer.Init(m_window, &m_instance, &m_device);
 }
 
@@ -26,15 +28,16 @@ void App::Run()
 {
 	auto previousTime = std::chrono::steady_clock::now();
 
-	// load scene and create descriptor sets based on draw data
-	m_scene.Load("C:/Users/bryce/OneDrive/Desktop/Assets/glTF-Sample-Assets/Models/SciFiHelmet/glTF/SciFiHelmet.gltf");
-	//m_scene.Load("C:/Users/bryce/OneDrive/Desktop/Assets/glTF-Sample-Assets/Models/Sponza/glTF/Sponza.gltf");
-	m_scene.Load("C:/Users/bryce/OneDrive/Desktop/Assets/stanford_dragon.glb");
-	m_renderer.CreateDescriptorSets(m_scene.GetDrawGlobals());
+	// load assets and create gpu resources
+	for (auto& path : config::assetPaths)
+	{
+		m_loader.Load(path);
+	}
+	m_renderer.CreateDescriptorSets(m_loader.GetDrawGlobals());
 
 	// retrieve draw globals and items once at scene load time
-	const auto& drawGlobals = m_scene.GetDrawGlobals();
-	const auto& drawItems = m_scene.GetDrawItems();
+	const auto& drawGlobals = m_loader.GetDrawGlobals();
+	const auto& drawItems = m_loader.GetDrawItems();
 
 	while (!glfwWindowShouldClose(m_window))
 	{
@@ -45,10 +48,17 @@ void App::Run()
 		previousTime = currentTime;
 
 		glfwPollEvents();
+		m_camera.processInput(m_window, deltaTime);
 
 		// renderer draw items retrieved from scene
-		m_renderer.Update(deltaTime);
+		m_renderer.Update(&m_camera, deltaTime);
 		m_renderer.Render(drawGlobals, drawItems);
+
+		// exit condition
+		if (glfwGetKey(m_window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
+		{
+			glfwSetWindowShouldClose(m_window, 1);
+		}
 	}
 }
 

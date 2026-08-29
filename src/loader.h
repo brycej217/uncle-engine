@@ -14,7 +14,7 @@
 #include <tiny_gltf.h>
 #include <glm/glm.hpp>
 
-class Scene
+class Loader
 {
 public:
 	void Init(const Device* device, ResourceManager* resources);

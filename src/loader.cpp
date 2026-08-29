@@ -1,4 +1,4 @@
-#include "scene.h"
+#include "loader.h"
 
 #include <fstream>
 #include <filesystem>
@@ -7,13 +7,13 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-void Scene::Init(const Device* device, ResourceManager* resources)
+void Loader::Init(const Device* device, ResourceManager* resources)
 {
     m_device = device;
     m_resources = resources;
 }
 
-void Scene::Load(const std::string& scenePath)
+void Loader::Load(const std::string& scenePath)
 {
     // declare gltf objects that will load and represent model of sceen
     tinygltf::Model model;
@@ -54,7 +54,7 @@ void Scene::Load(const std::string& scenePath)
 * Note: glTF meshes are separated into individual smaller "primitives"
 * Transform information is extracted per encapsulating "mesh" and then populated for each "primitive" (vertices, indices, material/texture) data struct
 */
-std::vector<MeshData> Scene::LoadMeshes(const tinygltf::Model& model)
+std::vector<MeshData> Loader::LoadMeshes(const tinygltf::Model& model)
 {
     std::vector<MeshData> meshDatas;
 
@@ -76,7 +76,7 @@ std::vector<MeshData> Scene::LoadMeshes(const tinygltf::Model& model)
     return std::move(meshDatas);
 }
 
-std::vector<LightData> Scene::LoadLights(const tinygltf::Model& model)
+std::vector<LightData> Loader::LoadLights(const tinygltf::Model& model)
 {
     std::vector<LightData> lightDatas;
     for (size_t lightIndex = 0; lightIndex < model.lights.size(); ++lightIndex)
@@ -94,7 +94,7 @@ std::vector<LightData> Scene::LoadLights(const tinygltf::Model& model)
 /*
 * Extracts CPU Mesh Data for each primitive within glTF mesh and returns it
 */
-MeshData Scene::LoadMesh(const tinygltf::Model& model, const tinygltf::Mesh& mesh, const int primitiveIndex)
+MeshData Loader::LoadMesh(const tinygltf::Model& model, const tinygltf::Mesh& mesh, const int primitiveIndex)
 {
     MeshData meshData{ .name = mesh.name + std::to_string(primitiveIndex) };
 
@@ -107,7 +107,7 @@ MeshData Scene::LoadMesh(const tinygltf::Model& model, const tinygltf::Mesh& mes
 /*
 * Extracts "primitives" geometry data (vertices, indices)
 */
-void Scene::GetMeshGeometry(const tinygltf::Model& model, const tinygltf::Primitive& primitive, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices)
+void Loader::GetMeshGeometry(const tinygltf::Model& model, const tinygltf::Primitive& primitive, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices)
 {
     // query global accessors list with primitive's corresponding indices to get pointer to actual data
     const tinygltf::Accessor& indexAccessor = model.accessors[primitive.indices];
@@ -186,7 +186,7 @@ void Scene::GetMeshGeometry(const tinygltf::Model& model, const tinygltf::Primit
 }
 
 // issue: materials are stored per primitive will likely need a different structure to assign material indices to mesh record
-void Scene::GetMeshMaterial(const tinygltf::Model& model, const tinygltf::Primitive& primitive, void*& image, uint32_t& texWidth, uint32_t& texHeight)
+void Loader::GetMeshMaterial(const tinygltf::Model& model, const tinygltf::Primitive& primitive, void*& image, uint32_t& texWidth, uint32_t& texHeight)
 {
     // retrieve primitive's materials 
     if (primitive.material < 0 || primitive.material >= static_cast<int>(model.materials.size())) return;
@@ -213,7 +213,7 @@ void Scene::GetMeshMaterial(const tinygltf::Model& model, const tinygltf::Primit
 */
 
 /// NODE TRANSFORM EXTRACTION FUNCTIONS
-glm::mat4x4 Scene::GetNodeTransform(const tinygltf::Model& model, const int index, int tinygltf::Node::* field)
+glm::mat4x4 Loader::GetNodeTransform(const tinygltf::Model& model, const int index, int tinygltf::Node::* field)
 {
     glm::mat4 meshTransform{ 1.0f };
     glm::mat4x4 identity{ 1.0f };
@@ -229,7 +229,7 @@ glm::mat4x4 Scene::GetNodeTransform(const tinygltf::Model& model, const int inde
 /*
 * Recurses through nodes until field matches index of query
 */
-bool Scene::NodeRecurse(const tinygltf::Model& model, const int index, int tinygltf::Node::* field, const tinygltf::Node& node,
+bool Loader::NodeRecurse(const tinygltf::Model& model, const int index, int tinygltf::Node::* field, const tinygltf::Node& node,
     const glm::mat4x4& parentTransform, glm::mat4x4& transform)
 {
     const glm::mat4x4 localTransform = parentTransform * nodeTransform(node);
@@ -257,7 +257,7 @@ bool Scene::NodeRecurse(const tinygltf::Model& model, const int index, int tinyg
 /*
 * Uploads runtime scene data to resource manager
 */
-void Scene::CreateSceneResources(const std::vector<MeshData>& meshDatas, const std::vector<LightData>& lightDatas)
+void Loader::CreateSceneResources(const std::vector<MeshData>& meshDatas, const std::vector<LightData>& lightDatas)
 {
     for (auto& meshData : meshDatas)
     {
@@ -275,7 +275,7 @@ void Scene::CreateSceneResources(const std::vector<MeshData>& meshDatas, const s
 }
 
 // construct draw items out of mesh records and return them
-const std::vector<DrawItem> Scene::GetDrawItems() const
+const std::vector<DrawItem> Loader::GetDrawItems() const
 {
     std::vector<DrawItem> drawItems;
     drawItems.reserve(m_meshes.size());
@@ -287,7 +287,7 @@ const std::vector<DrawItem> Scene::GetDrawItems() const
 }
 
 // construct draw globals struct out of resource pointers and return them
-const DrawGlobals Scene::GetDrawGlobals() const
+const DrawGlobals Loader::GetDrawGlobals() const
 {
     DrawGlobals drawGlobals
     {

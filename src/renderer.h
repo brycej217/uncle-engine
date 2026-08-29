@@ -3,6 +3,7 @@
 #include "instance.h"
 #include "device.h"
 #include "swapchain.h"
+#include "camera.h"
 
 #include "vulkan/vulkan.h"
 
@@ -16,6 +17,15 @@ struct Frame
 	VkSemaphore imageAcquiredSemaphore; // signaled when image has been successfully acquired from swapchain
 };
 
+enum Binding
+{
+	VERTEX_BUFFER,
+	TEXTURES,
+	CAMERA_BUFFER,
+	TRANSFORM_BUFFER,
+	LIGHT_BUFFER
+};
+
 /*
 * Class which encapsulates rendering functionality via Vulkan
 */
@@ -24,7 +34,7 @@ class Renderer
 public:
 	void Init(GLFWwindow* window, const Instance* instance, const Device* device);
 	void Render(const DrawGlobals& drawGlobals, const std::vector<DrawItem>& drawItems); // render loop function (synchronization draw calls)
-	void Update(float deltaTime);
+	void Update(Camera* camera, float deltaTime);
 	void CreateDescriptorSets(const DrawGlobals& drawGlobals);
 
 private:
@@ -66,22 +76,6 @@ private:
 	// command buffer recording methods
 	void beginCommandBuffer(VkCommandBuffer& cmd);
 
-	// update methods
-	void updateUniforms(float deltaTime);
-
 	// utility methods
 	VkShaderModule createShaderModule(const std::string& prefix);
-
-	// debug values
-	std::vector<Vertex> m_vertices = {
-		// Triangle 1: bottom-left, bottom-right, top-right
-		{ { -1.0f, -1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f } },   // bottom-left,  red
-		{ {  1.0f, -1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f } },   // bottom-right, green
-		{ {  1.0f,  1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } },   // top-right,    blue
-
-		// Triangle 2: bottom-left, top-right, top-left
-		{ { -1.0f, -1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f } },   // bottom-left,  red
-		{ {  1.0f,  1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } },   // top-right,    blue
-		{ { -1.0f,  1.0f, 0.0f }, { 1.0f, 1.0f, 0.0f } },   // top-left,     yellow
-	};
 };

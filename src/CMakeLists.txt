@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 4.0)
 
-find_package(Vulkan REQUIRED)
+find_package(Vulkan REQUIRED COMPONENTS glslc)
 find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 find_package(VulkanMemoryAllocator CONFIG REQUIRED)
@@ -15,8 +15,9 @@ set(CORE_SOURCES
     renderer.cpp
     swapchain.cpp
     external.cpp
-    scene.cpp
+    loader.cpp
     image.cpp
+    camera.cpp
 )
 
 set(CORE_HEADERS
@@ -27,9 +28,11 @@ set(CORE_HEADERS
     swapchain.h
     utils.h
     structs.h
-    scene.h
+    loader.h
     buffer.h
     image.h
+    config.h
+    camera.h
 )
 
 set(ECS_SOURCES
@@ -49,15 +52,21 @@ set(ECS_HEADERS
     ecs/mesh_resource.h
 )
 
+set(SHADER_SOURCES
+    shaders/tri.vert
+    shaders/tri.frag)
+
 add_executable(UncleEngine
     ${CORE_SOURCES}
     ${CORE_HEADERS}
     ${ECS_SOURCES}
     ${ECS_HEADERS}
+    ${SHADER_SOURCES}
 )
 
 source_group("ECS\\Source Files" FILES ${ECS_SOURCES})
 source_group("ECS\\Header Files" FILES ${ECS_HEADERS})
+source_group("Shaders" FILES ${SHADER_SOURCES})
 source_group("Source Files" FILES ${CORE_SOURCES})
 source_group("Header Files" FILES ${CORE_HEADERS})
 

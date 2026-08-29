@@ -22,37 +22,18 @@ void Renderer::Init(GLFWwindow* const window, const Instance* instance, const De
 	createSynchronizationObjects();
 }
 
-void Renderer::Update(float deltaTime)
+/*
+* Updates uniform camera buffer with updated camera view and projection matrix
+*/
+void Renderer::Update(Camera* camera, float deltaTime)
 {
-	updateUniforms(deltaTime);
-}
-
-void Renderer::updateUniforms(float deltaTime)
-{
-	m_time += deltaTime;
-
-	glm::mat4 view = glm::lookAt(
-		glm::vec3(10.0, 5.0f, 2.0f), // eye
-		glm::vec3(0.0f, 0.0f, 0.0f), // look-at
-		glm::vec3(0.0f, 1.0f, 0.0f)  // up
-	);
-
-	view = glm::rotate(view, m_time * glm::radians(45.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-
 	VkExtent2D extent = m_swapchain.GetInfo().extent;
-	float aspect = static_cast<float>(extent.width) / static_cast<float>(extent.height);
-	glm::mat4 proj = glm::perspective(
-		glm::radians(45.0f),
-		aspect,
-		0.1f,
-		1000.0f
-	);
-	proj[1][1] *= -1.0f;
+	float aspectRatio = static_cast<float>(extent.width) / static_cast<float>(extent.height);
 
 	DrawUniforms uniforms
 	{
-		.view = view,
-		.proj = proj
+		.view = camera->GetViewMatrix(),
+		.proj = camera->GetProjectionMatrix(aspectRatio, 0.1f, 1000.0f)
 	};
 
 	// update with memcpy
@@ -67,13 +48,13 @@ void Renderer::createPipelineLayout()
 	// create descriptor set layout (describes shape of descriptor set (type of bindings, num descriptors at each binding, stage flags))
 	std::array<VkDescriptorSetLayoutBinding, 4> bindlessSetLayoutBindings
 	{ {
-		{.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, // binding (slot) 0 of descriptor set will be 1 vertex storage buffer
+		{.binding = VERTEX_BUFFER, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, // binding (slot) 0 of descriptor set will be 1 vertex storage buffer
 		.descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_VERTEX_BIT},
-		{.binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, // binding 1 of descriptor set will be an array containing all textures
+		{.binding = TEXTURES, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, // binding 1 of descriptor set will be an array containing all textures
 		.descriptorCount = kMaxResources, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT},
-		{.binding = 2, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, // binding 2 (uniform buffer)
+		{.binding = CAMERA_BUFFER, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, // binding 2 (uniform buffer)
 		.descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_VERTEX_BIT},
-		{.binding = 3, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, // binding 3 (transform storage buffer)
+		{.binding = TRANSFORM_BUFFER, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, // binding 3 (transform storage buffer)
 		.descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_VERTEX_BIT}
 	} };
 
@@ -165,23 +146,9 @@ void Renderer::CreateDescriptorSets(const DrawGlobals& drawGlobals)
 	VK_CHECK(vkAllocateDescriptorSets(m_device->vk(), &descriptorSetAllocateInfo, &m_bindlessSet),
 		"Failed to allocate descriptor set");
 
-	// write binding 0 with global vertex storage buffer
-	VkDescriptorBufferInfo vertexBufferInfo
-	{
-		.buffer = drawGlobals.vertexBuffer.lock()->vk(),
-		.offset = 0,
-		.range = drawGlobals.vertexBuffer.lock()->size()
-	};
-	VkWriteDescriptorSet vertexBufferWrite
-	{
-		.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-		.dstSet = m_bindlessSet,
-		.dstBinding = 0, // write binding 0 (slot of vertex buffer)
-		.dstArrayElement = 0, // only contains one vertex buffer
-		.descriptorCount = 1,
-		.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-		.pBufferInfo = &vertexBufferInfo
-	};
+	// binding 0: global vertex storage buffer
+	VkWriteDescriptorSet vertexBufferWrite = drawGlobals.vertexBuffer.lock()->GetDescriptorWrite(m_bindlessSet, VERTEX_BUFFER);
+
 
 	// write binding 1 with all textures
 	std::vector<VkDescriptorImageInfo> imageInfos;
@@ -207,7 +174,7 @@ void Renderer::CreateDescriptorSets(const DrawGlobals& drawGlobals)
 		.pImageInfo = imageInfos.data()
 	};
 
-	// update binding 2 with unfiorm buffer
+	// binding 2: camera buffer
 	VkDescriptorBufferInfo uniformBufferInfo
 	{
 		.buffer = m_uniformBuffer.vk(),
@@ -225,23 +192,8 @@ void Renderer::CreateDescriptorSets(const DrawGlobals& drawGlobals)
 		.pBufferInfo = &uniformBufferInfo
 	};
 
-	// update binding 2 with transform buffer
-	VkDescriptorBufferInfo transformBufferInfo
-	{
-		.buffer = drawGlobals.transformBuffer.lock()->vk(),
-		.offset = 0,
-		.range = drawGlobals.transformBuffer.lock()->size()
-	};
-	VkWriteDescriptorSet transformBufferWrite
-	{
-		.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-		.dstSet = m_bindlessSet,
-		.dstBinding = 3, // write binding 3 (slot of transform buffer)
-		.dstArrayElement = 0, // only contains one transform buffer
-		.descriptorCount = 1,
-		.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-		.pBufferInfo = &transformBufferInfo
-	};
+	// update binding 3 with transform buffer
+	VkWriteDescriptorSet transformBufferWrite = drawGlobals.transformBuffer.lock()->GetDescriptorWrite(m_bindlessSet, TRANSFORM_BUFFER);
 
 	// write all descriptors
 	std::array<VkWriteDescriptorSet, 4> descriptorWrites = { vertexBufferWrite, textureWrite, uniformBufferWrite, transformBufferWrite };

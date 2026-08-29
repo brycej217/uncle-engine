@@ -9,7 +9,8 @@
 #include "device.h"
 #include "resource_manager.h"
 #include "renderer.h"
-#include "scene.h"
+#include "loader.h"
+#include "camera.h"
 
 struct GLFWwindow;
 
@@ -20,7 +21,7 @@ struct GLFWwindow;
 * Vulkan Device
 * Resource Manager
 * Renderer
-* Scene
+* Loader
 */
 class App
 {
@@ -33,7 +34,8 @@ private:
 	Instance m_instance;
 	Device m_device;
 	ResourceManager m_resources;
-	Scene m_scene;
+	Loader m_loader;
+	Camera m_camera;
 	Renderer m_renderer;
 
 	void createWindow(uint32_t width, uint32_t height);

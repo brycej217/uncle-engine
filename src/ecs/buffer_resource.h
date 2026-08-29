@@ -23,6 +23,7 @@ public:
 	const VkBuffer& vk() const { return m_buffer.vk(); }
 	const VkDeviceSize size() const { return m_buffer.size(); }
 	const uint32_t GetCount() const { return m_count; }
+	const VkWriteDescriptorSet GetDescriptorWrite(VkDescriptorSet& dstSet, uint32_t dstBinding);
 
 	// modifier methods
 	void Resize(const VkDeviceSize addedSize, void* data);
@@ -32,4 +33,5 @@ private:
 
 	Buffer m_buffer;
 	uint32_t m_count = 0;
+	VkDescriptorBufferInfo m_bufferInfo;
 };
