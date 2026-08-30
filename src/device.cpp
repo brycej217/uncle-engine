@@ -179,6 +179,7 @@ void Device::createLogicalDevice()
 		.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE,
 		.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE,
 		.descriptorBindingPartiallyBound = VK_TRUE,
+		.runtimeDescriptorArray = VK_TRUE,
 		.scalarBlockLayout = VK_TRUE, // allows us to ignore padding (TODO: learn about padding)
 
 	};

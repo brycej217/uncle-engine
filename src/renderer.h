@@ -15,6 +15,8 @@ struct Frame
 	VkCommandBuffer commandBuffer;
 	VkFence fence; // signaled when commands have finished executing
 	VkSemaphore imageAcquiredSemaphore; // signaled when image has been successfully acquired from swapchain
+	Buffer uniformBuffer;
+	VkDescriptorSet descriptorSet;
 };
 
 enum Binding
@@ -49,8 +51,6 @@ private:
 	const uint32_t kMaxResources = 16384; // clamp to device limit
 	VkDescriptorPool m_descriptorPool;
 	VkDescriptorSetLayout m_bindlessSetLayout;
-
-	VkDescriptorSet m_bindlessSet;
 	VkPipelineLayout m_geometryPipelineLayout;
 
 	VkPipeline m_geometryPipeline;
@@ -59,12 +59,12 @@ private:
 	std::vector<Frame> m_frames;
 	std::vector<VkSemaphore> m_renderFinishedSemaphores;
 	
-	uint32_t kFrames = 2;
+	static constexpr uint32_t kFrames = 2;
+	DrawUniforms m_uniforms;
 	uint32_t m_currentFrame = 0;
 	float m_time = 0;
 
 	Image m_depthImage;
-	Buffer m_uniformBuffer;
 	VkSampler m_sampler; // TODO: create various samplers
 
 	void createPipelineLayout();

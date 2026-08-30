@@ -28,6 +28,10 @@ void App::Run()
 {
 	auto previousTime = std::chrono::steady_clock::now();
 
+	// fps tracking accumulators
+	float fpsAccumulator = 0.0f; // seconds elapsed since last title update
+	uint32_t frameCount = 0;
+
 	// load assets and create gpu resources
 	for (auto& path : config::assetPaths)
 	{
@@ -46,6 +50,21 @@ void App::Run()
 		std::chrono::duration<float> deltaDuration = currentTime - previousTime;
 		float deltaTime = deltaDuration.count();
 		previousTime = currentTime;
+
+		fpsAccumulator += deltaTime;
+		++frameCount;
+		if (fpsAccumulator >= 1.0f) // if more than a second has passed since last update
+		{
+			float fps = frameCount / fpsAccumulator;
+			float msPerFrame = 1000.0f * fpsAccumulator / frameCount;
+
+			char title[64];
+			std::snprintf(title, sizeof(title), "UncleEngine - %.1f FPS (%.2f ms)", fps, msPerFrame);
+			glfwSetWindowTitle(m_window, title);
+
+			fpsAccumulator = 0.0f;
+			frameCount = 0;
+		}
 
 		glfwPollEvents();
 		m_camera.processInput(m_window, deltaTime);

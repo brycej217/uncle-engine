@@ -150,10 +150,10 @@ void Camera::processKeyboard(CameraMovement direction, float deltaTime)
 			position += right * velocity;
 			break;
 		case CameraMovement::UP:
-			position += up * velocity;
+			position += globalUp * velocity;
 			break;
 		case CameraMovement::DOWN:
-			position -= up * velocity;
+			position -= globalUp* velocity;
 			break;
 	}
 }
