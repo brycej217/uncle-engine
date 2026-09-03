@@ -79,14 +79,14 @@ uint32_t ResourceManager::AddTransform(const glm::mat4x4 transform)
 	return oldTransformCount;
 }
 
-uint32_t ResourceManager::AddTexture(void* data, uint32_t width, uint32_t height)
+uint32_t ResourceManager::AddTexture(TextureType type, void* data, uint32_t width, uint32_t height)
 {
 	ImageDesc imageDesc
 	{
 		.size = static_cast<VkDeviceSize>(width * height * 4),
 		.usage = VK_IMAGE_USAGE_SAMPLED_BIT,
 		.allocFlags = 0,
-		.format = VK_FORMAT_R8G8B8A8_SRGB,
+		.format = type == TextureType::DIFFUSE ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM, // should not apply srgb decoding to normal/roughness maps
 		.layout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
 		.aspect = VK_IMAGE_ASPECT_COLOR_BIT,
 		.width = static_cast<uint32_t>(width),

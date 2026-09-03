@@ -35,7 +35,7 @@ public:
 	// reserved resource modification functions
 	void AddGeometry(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices, DrawItem& drawItem);
 	uint32_t AddTransform(const glm::mat4x4 transform);
-	uint32_t AddTexture(void* data, uint32_t width, uint32_t height);
+	uint32_t AddTexture(TextureType type, void* data, uint32_t width, uint32_t height);
 
 private:
 	const Device* m_device;

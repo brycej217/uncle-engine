@@ -6,7 +6,7 @@ struct Vertex
 {
     vec3 position;
     vec3 normal;
-    vec3 tangent;
+    vec4 tangent;
     vec2 uv;
     vec3 color;
 };
@@ -29,13 +29,18 @@ layout(set = 0, binding = 3) readonly buffer TransformBuffer
 
 layout(push_constant) uniform PushConstants
 {
-    uint textureIndex;
     uint transformIndex;
+    uint diffuseTextureIndex;
+    uint normalTextureIndex;
+    uint roughnessTextureIndex;
 } pc;
 
-layout (location = 0) out vec3 outNormal;
-layout (location = 1) out vec2 outUv;
-layout (location = 2) out vec3 outColor;
+layout (location = 0) out vec3 outWorldPos;
+layout (location = 1) out vec3 outNormal;
+layout (location = 2) out vec4 outTangent;
+layout (location = 3) out vec2 outUv;
+layout (location = 4) out vec3 outColor;
+layout (location = 5) out vec3 outCamPos;
 
 void main()
 {
@@ -43,7 +48,12 @@ void main()
     mat4 t = transforms[pc.transformIndex];
 
     gl_Position = proj * view * t * vec4(v.position, 1.0);
-    outNormal = v.normal;
+
+    mat3x3 normalMatrix = transpose(inverse(mat3(t)));
+    outWorldPos = (t * vec4(v.position, 1.0)).xyz;
+    outNormal   = normalize(normalMatrix * v.normal);
+    outTangent  = vec4(normalize(mat3x3(t) * v.tangent.xyz), v.tangent.w);
     outColor = v.color;
     outUv = v.uv;
+    outCamPos = -transpose(mat3(view)) * view[3].xyz; // TODO: pass position instead
 }

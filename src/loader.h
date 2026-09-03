@@ -48,7 +48,7 @@ private:
 	// mesh data loading functions
 	MeshData LoadMesh(const tinygltf::Model& model, const tinygltf::Mesh& mesh, const int primitiveIndex);
 	void GetMeshGeometry(const tinygltf::Model& model, const tinygltf::Primitive& primitive, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
-	void GetMeshMaterial(const tinygltf::Model& model, const tinygltf::Primitive& primitive, void*& image, uint32_t& texWidth, uint32_t& texHeight);
+	void GetMeshMaterial(const tinygltf::Model& model, const tinygltf::Primitive& primitive, std::vector<TextureData>& textures);
 
 	// node transform extraction functions
 	glm::mat4x4 GetNodeTransform(const tinygltf::Model& model, const int index, int tinygltf::Node::* field);

@@ -656,11 +656,19 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, const DrawGlob
 	{
 		struct PushConstants
 		{
-			uint32_t textureIndex;
 			uint32_t transformIndex;
+			uint32_t diffuseTextureIndex;
+			uint32_t normalTextureIndex;
+			uint32_t roughnessTextureIndex;
 		};
 
-		PushConstants pushConstant{ .textureIndex = drawItem.textureIndex, .transformIndex = drawItem.transformIndex };
+		PushConstants pushConstant
+		{ 
+			.transformIndex = drawItem.transformIndex,
+			.diffuseTextureIndex = drawItem.diffuseTextureIndex,
+			.normalTextureIndex = drawItem.normalTextureIndex,
+			.roughnessTextureIndex = drawItem.roughnessTextureIndex
+		};
 
 		// push constant for texture index (for now)
 		vkCmdPushConstants(cmd, m_geometryPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PushConstants), &pushConstant);

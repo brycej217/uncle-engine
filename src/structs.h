@@ -21,7 +21,7 @@ struct Vertex
 {
 	glm::vec3 position{ 0.0, 0.0, 0.0 };
 	glm::vec3 normal{0.0, 0.0, 0.0};
-	glm::vec3 tangent{ 0.0, 0.0, 0.0 };
+	glm::vec4 tangent{ 0.0, 0.0, 0.0, 1.0 };
 	glm::vec2 uv{ 0.0, 0.0 };
 	glm::vec3 color{ 1.0, 1.0, 1.0 };
 };
@@ -43,8 +43,12 @@ struct DrawItem
 	int32_t vertexOffset;
 	uint32_t firstInstance;
 
-	uint32_t textureIndex;
+	uint32_t diffuseTextureIndex;
 	uint32_t transformIndex;
+
+	// material stuff MOVE TO MATERIAL STRUCT
+	uint32_t normalTextureIndex;
+	uint32_t roughnessTextureIndex;
 };
 
 /*
@@ -171,16 +175,29 @@ struct MeshRecord
 /*
 * struct containing raw mesh data (transform, vertices, inidces, material/texture)
 */
+enum class TextureType
+{
+	DIFFUSE,
+	NORMAL,
+	ROUGHNESS
+};
+
+struct TextureData
+{
+	TextureType type;
+	void* image = nullptr;
+	uint32_t texSize;
+	uint32_t texWidth;
+	uint32_t texHeight;
+};
+
 struct MeshData
 {
 	std::string name;
 	glm::mat4x4 transform;
 	std::vector<Vertex> vertices;
 	std::vector<uint32_t> indices;
-	void* texture = nullptr;
-	uint32_t texSize;
-	uint32_t texWidth;
-	uint32_t texHeight;
+	std::vector<TextureData> textures;
 };
 
 // struct encapsulating all information required for retrieving data from gltf buffers

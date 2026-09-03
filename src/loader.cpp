@@ -100,7 +100,7 @@ MeshData Loader::LoadMesh(const tinygltf::Model& model, const tinygltf::Mesh& me
 
     const auto& primitive = mesh.primitives[primitiveIndex];
     GetMeshGeometry(model, primitive, meshData.vertices, meshData.indices);
-    GetMeshMaterial(model, primitive, meshData.texture, meshData.texWidth, meshData.texHeight);
+    GetMeshMaterial(model, primitive, meshData.textures);
     return meshData;
 }
 
@@ -148,7 +148,7 @@ void Loader::GetMeshGeometry(const tinygltf::Model& model, const tinygltf::Primi
 
         // extract tangent data
         AttributeData& tangentData = attributeMap["TANGENT"];
-        if (!tangentData.empty()) std::memcpy(&vertex.tangent, tangentData.at(i), sizeof(glm::vec3));
+        if (!tangentData.empty()) std::memcpy(&vertex.tangent, tangentData.at(i), sizeof(glm::vec4));
 
         // extract uv data
         AttributeData& uvData = attributeMap["TEXCOORD_0"];
@@ -186,25 +186,62 @@ void Loader::GetMeshGeometry(const tinygltf::Model& model, const tinygltf::Primi
 }
 
 // issue: materials are stored per primitive will likely need a different structure to assign material indices to mesh record
-void Loader::GetMeshMaterial(const tinygltf::Model& model, const tinygltf::Primitive& primitive, void*& image, uint32_t& texWidth, uint32_t& texHeight)
+void Loader::GetMeshMaterial(const tinygltf::Model& model, const tinygltf::Primitive& primitive, std::vector<TextureData>& textures)
 {
     // retrieve primitive's materials 
     if (primitive.material < 0 || primitive.material >= static_cast<int>(model.materials.size())) return;
 
-    // retrieve texture from material
+    // retrieve all textures from material
     const tinygltf::Material& material = model.materials[primitive.material];
-    const int textureIndex = material.pbrMetallicRoughness.baseColorTexture.index;
 
-    if (textureIndex < 0 || textureIndex >= static_cast<int>(model.textures.size())) return;
+    int textureIndex = material.pbrMetallicRoughness.baseColorTexture.index;
+    if (textureIndex >= 0 && textureIndex < static_cast<int>(model.textures.size()))
+    {
+       
+        // retrieve image (source) from texture
+        const tinygltf::Texture& texture = model.textures[textureIndex];
+        if (texture.source < 0 || texture.source >= static_cast<int>(model.images.size())) return;
 
-    // retrieve image (source) from texture
-    const tinygltf::Texture& texture = model.textures[textureIndex];
-    if (texture.source < 0 || texture.source >= static_cast<int>(model.images.size())) return;
+        TextureData textureData{};
+        const auto* modelImage = &model.images[texture.source];
+        textureData.type = TextureType::DIFFUSE;
+        textureData.image = (void*)modelImage->image.data();
+        textureData.texWidth = static_cast<uint32_t>(modelImage->width);
+        textureData.texHeight = static_cast<uint32_t>(modelImage->height);
+        textures.push_back(std::move(textureData));
+    }
 
-    const auto* modelImage = &model.images[texture.source];
-    image = (void*)modelImage->image.data();
-    texWidth = static_cast<uint32_t>(modelImage->width);
-    texHeight = static_cast<uint32_t>(modelImage->height);
+    textureIndex = material.normalTexture.index;
+    if (textureIndex >= 0 && textureIndex < static_cast<int>(model.textures.size()))
+    {
+        // retrieve image (source) from texture
+        const tinygltf::Texture& texture = model.textures[textureIndex];
+        if (texture.source < 0 || texture.source >= static_cast<int>(model.images.size())) return;
+
+        TextureData textureData{};
+        const auto* modelImage = &model.images[texture.source];
+        textureData.type = TextureType::NORMAL;
+        textureData.image = (void*)modelImage->image.data();
+        textureData.texWidth = static_cast<uint32_t>(modelImage->width);
+        textureData.texHeight = static_cast<uint32_t>(modelImage->height);
+        textures.push_back(std::move(textureData));
+    }
+
+    textureIndex = material.pbrMetallicRoughness.metallicRoughnessTexture.index;
+    if (textureIndex >= 0 && textureIndex < static_cast<int>(model.textures.size()))
+    {
+        // retrieve image (source) from texture
+        const tinygltf::Texture& texture = model.textures[textureIndex];
+        if (texture.source < 0 || texture.source >= static_cast<int>(model.images.size())) return;
+
+        TextureData textureData{};
+        const auto* modelImage = &model.images[texture.source];
+        textureData.type = TextureType::ROUGHNESS;
+        textureData.image = (void*)modelImage->image.data();
+        textureData.texWidth = static_cast<uint32_t>(modelImage->width);
+        textureData.texHeight = static_cast<uint32_t>(modelImage->height);
+        textures.push_back(std::move(textureData));
+    }
 }
 
 /*
