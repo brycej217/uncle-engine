@@ -52,7 +52,7 @@ private:
 	float zoom = 75.0f; // fov control for perspective projection
 	
 	// speed parameters
-	float movementSpeed = 1.0f;
+	float movementSpeed = 5.0f;
 	float mouseSensitivity = 0.1f;
 	float zoomSpeed;
 

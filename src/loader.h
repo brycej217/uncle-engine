@@ -65,4 +65,7 @@ private:
 		size_t indexStride = sizeof(T);
 		return *reinterpret_cast<const T*>(indexData + i * indexStride);
 	}
+
+	float perlin(float x, float z);
+	float fbm(float x, float z, int octaves = 5, float lacunarity = 2.0f, float gain = 0.5f);
 };

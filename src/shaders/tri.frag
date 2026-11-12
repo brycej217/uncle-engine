@@ -65,6 +65,34 @@ vec3 FresnelSchlick(float cosTheta, vec3 F0)
     return F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0);
 }
 
+vec3 CalculateLight(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 baseColor, float roughness, float metallic, vec3 F0)
+{
+    vec3 H = normalize(V + L);
+
+    float NdotL = max(dot(N, L), 0.0);
+    float NdotV = max(dot(N, V), 0.0);
+    float NdotH = max(dot(N, H), 0.0);
+    float HdotV = max(dot(H, V), 0.0);
+
+    float D = DistributionGGX(NdotH, roughness);
+    float G = GeometrySmith(NdotV, NdotL, roughness);
+    vec3  F = FresnelSchlick(HdotV, F0);
+
+    // calculate specular BRDF
+    vec3 numerator = D * G * F;
+    float denominator = 4.0 * NdotV * NdotL + 0.0001;
+    vec3 specular = numerator / denominator;
+
+    // energy conservation
+    vec3 ks = F; // specular contribution
+    vec3 kd = vec3(1.0, 1.0, 1.0) - ks; // diffuse contribution
+    kd *= 1.0 - metallic; // fully metallic materials have no diffuse reflection (full absorbtion no scattering)
+    
+    // combine diffuse (Lambertian) and specular (Cook-Torrance) terms
+    // multiply by incoming radiance and Lambertian falloff
+    return (kd * baseColor.rgb / PI + specular) * radiance * NdotL;
+}
+
 
 void main()
 {
@@ -130,33 +158,17 @@ void main()
         float attenuation = 1.0 / (distance * distance); // inverse square falloff
         vec3 radiance = lightColor * attenuation; // magnitude of light ray
 
-        vec3 H = normalize(V + L);
+        Lo += CalculateLight(N, V, L, radiance, baseColor.rgb, roughness, metallic, F0);
+    }
 
-        // BRDF EVALUATION
-        float NdotL = max(dot(N, L), 0.0); // Lambertian falloff
-        float NdotV = max(dot(N, V), 0.0); // view angle to surface
-        float NdotH = max(dot(N, H), 0.0);
-        float HdotV = max(dot(H, V), 0.0);
+    // directional light
+    {
+        vec3 sunDir = normalize(vec3(-0.4, -1.0, -0.3));
+        vec3 sunColor = vec3(1.0, 0.95, 0.85);
+        float sunIntensity = 3.0;
 
-        // evaluate Cook-Torrance BRDF components
-        float D = DistributionGGX(NdotH, roughness);
-        float G = GeometrySmith(NdotV, NdotL, roughness);
-        vec3 F = FresnelSchlick(HdotV, F0);
-
-        // calculate specular BRDF
-        vec3 numerator = D * G * F;
-        float denominator = 4.0 * NdotV * NdotL + 0.0001;
-        vec3 specular = numerator / denominator;
-
-        // energy conservation
-        vec3 ks = F; // specular contribution
-        vec3 kd = vec3(1.0, 1.0, 1.0) - ks; // diffuse contribution
-        kd *= 1.0 - metallic; // fully metallic materials have no diffuse reflection (full absorbtion no scattering)
-
-        // radiance accumulation
-        // combine diffuse (Lambertian) and specular (Cook-Torrance) terms
-        // multiply by incoming radiance and Lambertian falloff
-        Lo += (kd * baseColor.rgb / PI + specular) * radiance * NdotL;
+        vec3 L = -sunDir;
+        Lo += CalculateLight(N, V, L, sunColor * sunIntensity, baseColor.rgb, roughness, metallic, F0);
     }
 
     // AMBIENT LIGHTING

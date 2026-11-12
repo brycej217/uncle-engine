@@ -65,7 +65,8 @@ struct DrawGlobals
 
 struct Light
 {
-	uint32_t transformIndex;
+	glm::vec3 worldPos;
+	glm::vec3 color;
 };
 
 struct LightData

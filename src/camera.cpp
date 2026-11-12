@@ -63,6 +63,7 @@ void Camera::Init(GLFWwindow* window)
 	glfwSetCursorPosCallback(window, mouseCallback);
 	glfwSetScrollCallback(window, scrollCallback);
 	glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+	updateCamera();
 }
 
 

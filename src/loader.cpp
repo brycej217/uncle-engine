@@ -6,6 +6,7 @@
 #include <iostream>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <stb_image.h>
 
 void Loader::Init(const Device* device, ResourceManager* resources)
 {
@@ -58,7 +59,6 @@ std::vector<MeshData> Loader::LoadMeshes(const tinygltf::Model& model)
 {
     std::vector<MeshData> meshDatas;
 
-
     for (size_t meshIndex = 0; meshIndex < model.meshes.size(); ++meshIndex)
     {
         const tinygltf::Mesh& mesh = model.meshes[meshIndex];
@@ -73,8 +73,169 @@ std::vector<MeshData> Loader::LoadMeshes(const tinygltf::Model& model)
         }
     }
 
+    // terrain stuff
+    MeshData terrain{ .name = "unk_terrain" };
+   
+    float size = 1000.0f;
+    uint32_t resolution = 2000; // quads per side
+    float triangleSize = size / resolution; // size of each triangle side
+    uint32_t verticesPerSide = resolution + 1; // need additional vertex to create grid
+
+    const glm::vec3 n{ 0.0f, 1.0f, 0.0f };
+    const glm::vec4 t{ 1.0f, 0.0f, 0.0f, -1.0f };
+
+    terrain.vertices.reserve(verticesPerSide * verticesPerSide);
+    terrain.indices.reserve(resolution * resolution * 6);
+
+    const float noiseScale = 0.02f;
+    const float amplitude = 40.0f;
+    float uvWorldSize = 15.0f;
+
+    auto height = [&](float hx, float hz) { return fbm(hx * noiseScale, hz * noiseScale) * amplitude; };
+
+    // create vertices
+    for (uint32_t x = 0; x < verticesPerSide; ++x)
+    {
+        for (uint32_t z = 0; z < verticesPerSide; ++z)
+        {
+            float px = x * triangleSize;
+            float pz = z * triangleSize;
+
+            float dx = height(px + triangleSize, pz) - height(px - triangleSize, pz);
+            float dz = height(px, pz + triangleSize) - height(px, pz - triangleSize);
+
+            glm::vec3 normal = glm::normalize(glm::vec3(-dx, 2.0f * triangleSize, -dz));
+            glm::vec4 tangent = glm::vec4(glm::normalize(glm::vec3(2.0f * triangleSize, dx, 0.0f)), -1.0f);
+
+            terrain.vertices.push_back({
+                .position = { px, height(px, pz), pz },
+                .normal = normal,
+                .tangent = tangent,
+                .uv = { px / uvWorldSize, pz / uvWorldSize },
+                });
+        }
+    }
+
+    // create indices
+    for (uint32_t x = 0; x < resolution; ++x)
+    {
+        for (uint32_t z = 0; z < resolution; ++z)
+        {
+            uint32_t i0 = x * verticesPerSide + z;
+            uint32_t i1 = i0 + verticesPerSide;
+            uint32_t i2 = i0 + 1;
+            uint32_t i3 = i1 + 1;
+
+            terrain.indices.insert(terrain.indices.end(), {
+                i0, i2, i1,
+                i1, i2, i3
+            });
+        }
+    }
+
+    terrain.transform = glm::translate(glm::mat4(1.0f), glm::vec3(-size * 0.5f, 0.0f, -size * 0.5f));
+
+    // texturing
+    auto loadTerrainTexture = [&](const char* path, TextureType type)
+    {
+            int width, height, channels;
+            stbi_uc* pixels = stbi_load(path, &width, &height, &channels, STBI_rgb_alpha);
+
+            if (!pixels)
+            {
+                std::cerr << "Failed to load terrain texture" << std::endl;
+                return;
+            }
+
+            if (type == TextureType::ROUGHNESS)
+            {
+                for (size_t i = 0; i < static_cast<size_t>(width) * height; ++i)
+                    pixels[i * 4 + 2] = 0;
+            }
+
+            TextureData textureData{};
+            textureData.type = type;
+            textureData.image = pixels;
+            textureData.texWidth = static_cast<uint32_t>(width);
+            textureData.texHeight = static_cast<uint32_t>(height);
+            textureData.texSize = static_cast<uint32_t>(width * height * 4);
+            terrain.textures.push_back(std::move(textureData));
+    };
+
+    loadTerrainTexture("C:/Users/bryce/OneDrive/Desktop/Assets/terrain_sand.jpg", TextureType::DIFFUSE);
+    loadTerrainTexture("C:/Users/bryce/OneDrive/Desktop/Assets/terrain_rough.jpg", TextureType::ROUGHNESS);
+
+    meshDatas.push_back(terrain);
+
     return std::move(meshDatas);
 }
+
+namespace
+{
+    glm::vec2 randomGradient2(glm::vec2 p)
+    {
+        // hash p into pseudorandom angle
+        p += 0.02f;
+        float x = glm::dot(p, glm::vec2(123.4f, 234.5f));
+        float y = glm::dot(p, glm::vec2(234.5f, 345.6f));
+        glm::vec2 grad = glm::sin(glm::vec2(x, y)) * 43758.5453f;
+        return glm::normalize(glm::sin(grad));
+    }
+
+    // easing function used by improved perlin noise
+    float ease(float t)
+    {
+        return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+    }
+}
+
+float Loader::fbm(float x, float z, int octaves, float lacunarity, float gain)
+{
+    float sum = 0.0f;
+    float amplitude = 1.0f;
+    float frequency = 1.0f;
+    float amplitudeSum = 0.0f;
+
+    for (int i = 0; i < octaves; ++i)
+    {
+        glm::vec2 offset = glm::vec2(17.3f, 31.7f) * static_cast<float>(i);
+
+        sum += perlin(x * frequency + offset.x, z * frequency + offset.y) * amplitude;
+        amplitudeSum += amplitude;
+
+        frequency *= lacunarity;
+        amplitude *= gain;
+    }
+
+    return sum / amplitudeSum;
+}
+
+float Loader::perlin(float x, float z)
+{
+    // get local position in unit cube
+    glm::vec2 pi{ std::floor(x), std::floor(z) };
+    glm::vec2 pf = glm::vec2(x, z) - pi;
+
+    // get corner positions
+    glm::vec2 c00 = pi;
+    glm::vec2 c10 = pi + glm::vec2(1.0f, 0.0f);
+    glm::vec2 c01 = pi + glm::vec2(0.0f, 1.0f);
+    glm::vec2 c11 = pi + glm::vec2(1.0f, 1.0f);
+
+    // calculate dot products
+    float d00 = glm::dot(randomGradient2(c00), pf - glm::vec2(0.0f, 0.0f));
+    float d10 = glm::dot(randomGradient2(c10), pf - glm::vec2(1.0f, 0.0f));
+    float d01 = glm::dot(randomGradient2(c01), pf - glm::vec2(0.0f, 1.0f));
+    float d11 = glm::dot(randomGradient2(c11), pf - glm::vec2(1.0f, 1.0f));
+
+    glm::vec2 f{ ease(pf.x), ease(pf.y) };
+
+    float x0 = glm::mix(d00, d10, f.x);
+    float x1 = glm::mix(d01, d11, f.x);
+
+    return glm::mix(x0, x1, f.y);
+}
+
 
 std::vector<LightData> Loader::LoadLights(const tinygltf::Model& model)
 {
