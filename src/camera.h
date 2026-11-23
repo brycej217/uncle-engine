@@ -31,7 +31,6 @@ public:
 
 	// input methods
 	void processInput(GLFWwindow* window, float deltaTime);
-	void processKeyboard(CameraMovement direction, float deltaTime);
 	void proccessMouse(float xOffset, float yOffset);
 	void processScroll(float yOffset);
 

@@ -106,57 +106,19 @@ void Camera::scrollCallback(GLFWwindow* window, double xoffset, double yoffset)
 */
 void Camera::processInput(GLFWwindow* window, float deltaTime)
 {
-	if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)
-	{
-		processKeyboard(CameraMovement::FORWARD, deltaTime);
-	}
-	if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
-	{
-		processKeyboard(CameraMovement::BACKWARD, deltaTime);
-	}
-	if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)
-	{
-		processKeyboard(CameraMovement::LEFT, deltaTime);
-	}
-	if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
-	{
-		processKeyboard(CameraMovement::RIGHT, deltaTime);
-	}
-	if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS)
-	{
-		processKeyboard(CameraMovement::UP, deltaTime);
-	}
-	if (glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS)
-	{
-		processKeyboard(CameraMovement::DOWN, deltaTime);
-	}
-}
+	glm::vec3 direction(0.0f);
 
-void Camera::processKeyboard(CameraMovement direction, float deltaTime)
-{
-	float velocity = movementSpeed * deltaTime;
+	if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)            direction += forward;
+	if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)            direction -= forward;
+	if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)            direction += right;
+	if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)            direction -= right;
+	if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS)        direction += globalUp; // world-space elevator
+	if (glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS) direction -= globalUp;
 
-	switch (direction)
-	{
-		case CameraMovement::FORWARD:
-			position += forward * velocity;
-			break;
-		case CameraMovement::BACKWARD:
-			position -= forward * velocity;
-			break;
-		case CameraMovement::LEFT:
-			position -= right * velocity;
-			break;
-		case CameraMovement::RIGHT:
-			position += right * velocity;
-			break;
-		case CameraMovement::UP:
-			position += globalUp * velocity;
-			break;
-		case CameraMovement::DOWN:
-			position -= globalUp* velocity;
-			break;
-	}
+	float lengthSq = glm::dot(direction, direction);
+	if (lengthSq < 1e-6f) return;
+
+	position += (direction / std::sqrt(lengthSq)) * movementSpeed * deltaTime;
 }
 
 void Camera::proccessMouse(float xOffset, float yOffset)
@@ -175,4 +137,10 @@ void Camera::proccessMouse(float xOffset, float yOffset)
 
 void Camera::processScroll(float yOffset)
 {
+	constexpr float kScrollFactor = 1.2f; // speed multiplier per notch
+	constexpr float kMinSpeed = 0.5f;
+	constexpr float kMaxSpeed = 500.0f;
+
+	movementSpeed *= std::pow(kScrollFactor, yOffset); // pow handles fractional trackpad offsets smoothly
+	movementSpeed = std::clamp(movementSpeed, kMinSpeed, kMaxSpeed);
 }
