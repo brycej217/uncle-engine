@@ -1,0 +1,112 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_scalar_block_layout : require
+
+// 16x16 threads per workgroup
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+struct Vertex
+{
+    vec3 position;
+    vec3 normal;
+    vec4 tangent;
+    vec2 uv;
+    vec3 color;
+};
+
+// buffer device addresses of working set
+layout(buffer_reference, scalar) buffer VertexBuffer { Vertex v[]; };
+layout(buffer_reference, scalar) buffer HeightBuffer { float h[]; };
+
+layout(push_constant) uniform PushConstants
+{
+    VertexBuffer vertices; // slice of vertex buffer
+    HeightBuffer heights;  // heightfield buffer
+    uint  verticesPerSide;
+    float triangleSize;
+    float noiseScale;
+    float amplitude;
+    float uvWorldSize;
+    int   octaves;
+    float lacunarity;
+    float gain;
+} pc;
+
+vec2 randomGradient2(vec2 p)
+{
+    // hash p into pseudorandom angle
+    p += 0.02;
+    float x = dot(p, vec2(123.4, 234.5));
+    float y = dot(p, vec2(234.5, 345.6));
+    vec2 grad = sin(vec2(x, y)) * 43758.5453;
+    return normalize(sin(grad));
+}
+
+// quintic easing used by improved perlin noise
+float ease(float t)
+{
+    return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+}
+
+float perlin(vec2 p)
+{
+    vec2 cell = floor(p);
+    vec2 f = p - cell;
+
+    float d00 = dot(randomGradient2(cell), f);
+    float d10 = dot(randomGradient2(cell + vec2(1.0, 0.0)), f - vec2(1.0, 0.0));
+    float d01 = dot(randomGradient2(cell + vec2(0.0, 1.0)), f - vec2(0.0, 1.0));
+    float d11 = dot(randomGradient2(cell + vec2(1.0, 1.0)), f - vec2(1.0, 1.0));
+
+    vec2 e = vec2(ease(f.x), ease(f.y));
+    return mix(mix(d00, d10, e.x), mix(d01, d11, e.x), e.y);
+}
+
+float fbm(vec2 p)
+{
+    float sum = 0.0;
+    float amplitude = 1.0;
+    float frequency = 1.0;
+    float amplitudeSum = 0.0;
+
+    for (int i = 0; i < pc.octaves; ++i)
+    {
+        vec2 offset = vec2(17.3, 31.7) * float(i);
+        sum += perlin(p * frequency + offset) * amplitude;
+        amplitudeSum += amplitude;
+        frequency *= pc.lacunarity;
+        amplitude *= pc.gain;
+    }
+    return sum / amplitudeSum;
+}
+
+float height(vec2 xz)
+{
+    return fbm(xz * pc.noiseScale) * pc.amplitude;
+}
+
+void main()
+{
+    uvec2 id = gl_GlobalInvocationID.xy;  // threadIdx.xy in grid
+    if (id.x >= pc.verticesPerSide || id.y >= pc.verticesPerSide) return; // grid isn't a multiple of 16
+
+    float t  = pc.triangleSize;
+    float px = float(id.x) * t;
+    float pz = float(id.y) * t;
+
+    float h  = height(vec2(px, pz));
+    float dx = height(vec2(px + t, pz)) - height(vec2(px - t, pz));
+    float dz = height(vec2(px, pz + t)) - height(vec2(px, pz - t));
+
+    uint index = id.x * pc.verticesPerSide + id.y;  // flattened vertex index in row major
+
+    pc.heights.h[index] = h;
+
+    Vertex vert;
+    vert.position = vec3(px, h, pz);
+    vert.normal   = normalize(vec3(-dx, 2.0 * t, -dz));
+    vert.tangent  = vec4(normalize(vec3(2.0 * t, dx, 0.0)), -1.0);
+    vert.uv       = vec2(px, pz) / pc.uvWorldSize;
+    vert.color    = vec3(1.0); 
+    pc.vertices.v[index] = vert;
+}

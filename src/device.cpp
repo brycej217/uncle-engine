@@ -181,6 +181,7 @@ void Device::createLogicalDevice()
 		.descriptorBindingPartiallyBound = VK_TRUE,
 		.runtimeDescriptorArray = VK_TRUE,
 		.scalarBlockLayout = VK_TRUE, // allows us to ignore padding (TODO: learn about padding)
+		.bufferDeviceAddress = VK_TRUE,
 
 	};
 	VkPhysicalDeviceFeatures2 enabledFeatures2
@@ -231,7 +232,7 @@ void Device::createAllocator()
 {
 	VmaAllocatorCreateInfo allocatorCreateInfo
 	{
-		.flags = 0, // no need for additional flag options for now
+		.flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT, // bda
 		.physicalDevice = m_gpu,
 		.device = m_device,
 		.instance = m_instance->vk(),

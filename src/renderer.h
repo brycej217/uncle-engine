@@ -38,6 +38,7 @@ public:
 	void Render(const DrawGlobals& drawGlobals, const std::vector<DrawItem>& drawItems); // render loop function (synchronization draw calls)
 	void Update(Camera* camera, float deltaTime);
 	void CreateDescriptorSets(const DrawGlobals& drawGlobals);
+	void GenerateTerrain(const DrawGlobals& drawGlobals, const DrawItem& terrainItem);
 
 private:
 	// borrowed handles
@@ -52,8 +53,10 @@ private:
 	VkDescriptorPool m_descriptorPool;
 	VkDescriptorSetLayout m_bindlessSetLayout;
 	VkPipelineLayout m_geometryPipelineLayout;
+	VkPipelineLayout m_computePipelineLayout;
 
 	VkPipeline m_geometryPipeline;
+	VkPipeline m_computePipeline;
 
 	// per frame rendering objects
 	std::vector<Frame> m_frames;
@@ -67,8 +70,11 @@ private:
 	Image m_depthImage;
 	VkSampler m_sampler; // TODO: create various samplers
 
+	Buffer m_heightfield;
+
 	void createPipelineLayout();
-	void createPipeline();
+	void createGraphicsPipeline();
+	void createComputePipeline();
 	void createRenderingObjects();
 	void createSynchronizationObjects();
 	void execute(VkCommandBuffer& cmd, uint32_t imageIndex, const DrawGlobals& drawGlobals, const std::vector<DrawItem>& drawItems); // draw call command recording

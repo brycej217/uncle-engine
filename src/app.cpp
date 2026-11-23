@@ -43,6 +43,8 @@ void App::Run()
 	const auto& drawGlobals = m_loader.GetDrawGlobals();
 	const auto& drawItems = m_loader.GetDrawItems();
 
+	m_renderer.GenerateTerrain(drawGlobals, drawItems.back()); // terrain is last mesh
+
 	while (!glfwWindowShouldClose(m_window))
 	{
 		// get frame delta time

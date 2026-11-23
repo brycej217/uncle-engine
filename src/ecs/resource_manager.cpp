@@ -8,7 +8,7 @@ void ResourceManager::Init(const Device* device)
 	BufferDesc vertexBufferDesc
 	{
 		.size = sizeof(Vertex) * 1, // TODO: select good starting size
-		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
 		.allocFlags = 0,
 		.typeSize = sizeof(Vertex)
 	};

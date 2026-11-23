@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "terrain.h"
 
 #include <filesystem>
 #include <glm/glm.hpp>
@@ -7,6 +8,40 @@
 #include "utils.h"
 #include "buffer_resource.h"
 #include "image_resource.h"
+
+namespace
+{
+	VkDeviceAddress bufferAddress(VkDevice device, VkBuffer buffer)
+	{
+		VkBufferDeviceAddressInfo info
+		{
+			.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
+			.buffer = buffer
+		};
+		return vkGetBufferDeviceAddress(device, &info);
+	}
+
+	// global memory barrier: everything in src stage/access completes and is visible before dst
+	void memoryBarrier(VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
+		VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess)
+	{
+		VkMemoryBarrier2 barrier
+		{ 
+			.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+			.srcStageMask = srcStage, 
+			.srcAccessMask = srcAccess,
+			.dstStageMask = dstStage, 
+			.dstAccessMask = dstAccess 
+		};
+		VkDependencyInfo dependencyInfo
+		{ 
+			.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+			.memoryBarrierCount = 1, 
+			.pMemoryBarriers = &barrier 
+		};
+		vkCmdPipelineBarrier2(cmd, &dependencyInfo);
+	}
+}
 
 void Renderer::Init(GLFWwindow* const window, const Instance* instance, const Device* device)
 {
@@ -19,7 +54,8 @@ void Renderer::Init(GLFWwindow* const window, const Instance* instance, const De
 
 	m_swapchain.Init(window, m_instance, m_device);
 	createPipelineLayout();
-	createPipeline();
+	createGraphicsPipeline();
+	createComputePipeline();
 	createRenderingObjects();
 	createSynchronizationObjects();
 }
@@ -209,10 +245,81 @@ void Renderer::CreateDescriptorSets(const DrawGlobals& drawGlobals)
 	}
 }
 
+void Renderer::GenerateTerrain(const DrawGlobals& drawGlobals, const DrawItem& terrainItem)
+{
+	using namespace terrain;
+	VkDevice device = m_device->vk();
+
+	// create heightfield (grid of heights mirroring vertices)
+	BufferDesc heightfieldDesc
+	{
+		.size = sizeof(float) * kVerticesPerSide * kVerticesPerSide,
+		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+		.allocFlags = 0
+	};
+	m_heightfield = m_device->createBuffer(heightfieldDesc);
+
+	// point shader at heightfield and terrain's slice of vertex buffer
+	TerrainPushConstants pc
+	{
+		.vertices = bufferAddress(device, drawGlobals.vertexBuffer.lock()->vk()) + VkDeviceAddress(terrainItem.vertexOffset) * sizeof(Vertex),
+		.heights = bufferAddress(device, m_heightfield.vk()),
+		.verticesPerSide = kVerticesPerSide,
+		.triangleSize = kTriangleSize,
+		.noiseScale = kNoiseScale,
+		.amplitude = kAmplitude,
+		.uvWorldSize = kUvWorldSize,
+		.octaves = kOctaves,
+		.lacunarity = kLacunarity,
+		.gain = kGain
+	};
+
+	// temporary command buffer from frame 0's pool
+	VkCommandBufferAllocateInfo allocInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+		.commandPool = m_frames[0].commandPool,
+		.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+		.commandBufferCount = 1
+	};
+
+	VkCommandBuffer cmd;
+	VK_CHECK(vkAllocateCommandBuffers(device, &allocInfo, &cmd), "Failed to allocate terrain command buffer");
+
+	beginCommandBuffer(cmd);
+
+	// make sure resource manager upload has completed
+	memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+		VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+
+	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_computePipeline);
+	vkCmdPushConstants(cmd, m_computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+	uint32_t groups = (kVerticesPerSide + 15) / 16; // block size (16, 16), integer ceil (n + s - 1) / s
+	vkCmdDispatch(cmd, groups, groups, 1); // perform compute work
+
+	// make sure compute work is finished and storage buffer writes are visible before vertex shader work
+	memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+		VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+
+	vkEndCommandBuffer(cmd);
+
+	VkSubmitInfo submitInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+		.commandBufferCount = 1,
+		.pCommandBuffers = &cmd
+	};
+
+	VK_CHECK(vkQueueSubmit(m_device->GetGraphicsQueue(), 1, &submitInfo, VK_NULL_HANDLE), "Terrain submit failed");
+	vkQueueWaitIdle(m_device->GetGraphicsQueue()); // one time wait for completion
+
+	vkFreeCommandBuffers(device, m_frames[0].commandPool, 1, &cmd);
+}
+
 /*
 * Creates pipeline object that GPU will execute when encountering the vkCmdDraw series
 */
-void Renderer::createPipeline()
+void Renderer::createGraphicsPipeline()
 {
 	// SHADER MODULES
 	// create shader modules (objects wrapping glsl, hlsl, slang code to be converted to spv representation)
@@ -372,6 +479,43 @@ void Renderer::createPipeline()
 	// destroy shader modules
 	vkDestroyShaderModule(m_device->vk(), vertexModule, nullptr);
 	vkDestroyShaderModule(m_device->vk(), fragmentModule, nullptr);
+}
+
+void Renderer::createComputePipeline()
+{
+	auto computeModule = createShaderModule("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/compute.spv");
+
+	VkPushConstantRange pushConstantRange
+	{
+		.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+		.offset = 0,
+		.size = sizeof(TerrainPushConstants)
+	};
+
+	VkPipelineLayoutCreateInfo layoutCreateInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+		.pushConstantRangeCount = 1,
+		.pPushConstantRanges = &pushConstantRange,
+	};
+
+	vkCreatePipelineLayout(m_device->vk(), &layoutCreateInfo, nullptr, &m_computePipelineLayout);
+
+	VkComputePipelineCreateInfo pipelineCreateInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+		.stage =
+		{
+			.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+			.stage = VK_SHADER_STAGE_COMPUTE_BIT,
+			.module = computeModule,
+			.pName = "main"
+		},
+		.layout = m_computePipelineLayout
+	};
+	vkCreateComputePipelines(m_device->vk(), VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &m_computePipeline);
+
+	vkDestroyShaderModule(m_device->vk(), computeModule, nullptr);
 }
 
 void Renderer::createRenderingObjects()

@@ -33,6 +33,7 @@ set(CORE_HEADERS
     image.h
     config.h
     camera.h
+    terrain.h
 )
 
 set(ECS_SOURCES
