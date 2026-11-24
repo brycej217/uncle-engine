@@ -167,10 +167,16 @@ void Device::createLogicalDevice()
 		.synchronization2 = VK_TRUE,
 		.dynamicRendering = VK_TRUE, // TODO: actually use queries
 	};
+	VkPhysicalDeviceShaderAtomicFloatFeaturesEXT atomicFloatFeatures
+	{
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_FLOAT_FEATURES_EXT,
+		.pNext = &enabled13,
+		.shaderBufferFloat32AtomicAdd = VK_TRUE,
+	};
 	VkPhysicalDeviceVulkan12Features enabled12
 	{
 		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
-		.pNext = &enabled13,
+		.pNext = &atomicFloatFeatures,
 		.descriptorIndexing = VK_TRUE, // TODO: actually use queries (enables descriptor indexing, update after bind, and nonuniform indexing)
 		.shaderUniformBufferArrayNonUniformIndexing = VK_TRUE, 
 		.shaderSampledImageArrayNonUniformIndexing = VK_TRUE,

@@ -55,7 +55,7 @@ void Renderer::Init(GLFWwindow* const window, const Instance* instance, const De
 	m_swapchain.Init(window, m_instance, m_device);
 	createPipelineLayout();
 	createGraphicsPipeline();
-	createComputePipeline();
+	createComputePipelines();
 	createRenderingObjects();
 	createSynchronizationObjects();
 }
@@ -69,7 +69,7 @@ void Renderer::Update(Camera* camera, float deltaTime)
 	float aspectRatio = static_cast<float>(extent.width) / static_cast<float>(extent.height);
 
 	m_uniforms.view = camera->GetViewMatrix();
-	m_uniforms.proj = camera->GetProjectionMatrix(aspectRatio, 0.1f, 1000.0f);
+	m_uniforms.proj = camera->GetProjectionMatrix(aspectRatio, 0.1f, 10000.0f);
 }
 
 /*
@@ -271,7 +271,22 @@ void Renderer::GenerateTerrain(const DrawGlobals& drawGlobals, const DrawItem& t
 		.uvWorldSize = kUvWorldSize,
 		.octaves = kOctaves,
 		.lacunarity = kLacunarity,
-		.gain = kGain
+		.gain = kGain,
+
+		.dropletOffset = 0,
+		.dropletCount = 0,
+		.seed = 1337u,
+		.lifetime = kDropletLifetime,
+		.brushRadius = kBrushRadius,
+		.inertia = kInertia,
+		.capacityFactor = kCapacityFactor,
+		.minCapacity = kMinCapacity,
+		.erodeSpeed = kErodeSpeed,
+		.depositSpeed = kDepositSpeed,
+		.evaporateSpeed = kEvaporateSpeed,
+		.gravity = kGravity,
+		.initialWater = 1.0f,
+		.initialSpeed = 1.0f,
 	};
 
 	// temporary command buffer from frame 0's pool
@@ -292,12 +307,41 @@ void Renderer::GenerateTerrain(const DrawGlobals& drawGlobals, const DrawItem& t
 	memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
 		VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 
-	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_computePipeline);
+	// HEIGHTFIELD GENERATION (PERLIN NOISE)
+
+	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_heightfieldPipeline);
 	vkCmdPushConstants(cmd, m_computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
 	uint32_t groups = (kVerticesPerSide + 15) / 16; // block size (16, 16), integer ceil (n + s - 1) / s
 	vkCmdDispatch(cmd, groups, groups, 1); // perform compute work
 
-	// make sure compute work is finished and storage buffer writes are visible before vertex shader work
+	// make sure compute work is finished and storage buffer writes are visible compute work
+	memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+		VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+
+	// HYDRAULIC EROSION
+	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_hydraulicPipeline);
+	for (uint32_t offset = 0; offset < kDropletCount; offset += kDropletsPerDispatch)
+	{
+		uint32_t batch[2] = 
+		{ 
+			offset, 
+			std::min(kDropletsPerDispatch, kDropletCount - offset) 
+		};
+
+		vkCmdPushConstants(cmd, m_computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT,
+			offsetof(TerrainPushConstants, dropletOffset), sizeof(batch), batch);
+		vkCmdDispatch(cmd, (batch[1] + 63) / 64, 1, 1); // local_size_x = 64
+
+		// next batch sees this batch's erosion
+		memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+			VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+	}
+
+	// TERRAIN BUILD
+	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_terrainBuildPipeline);
+	vkCmdPushConstants(cmd, m_computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+	vkCmdDispatch(cmd, groups, groups, 1);
+
 	memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
 		VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
 
@@ -481,10 +525,8 @@ void Renderer::createGraphicsPipeline()
 	vkDestroyShaderModule(m_device->vk(), fragmentModule, nullptr);
 }
 
-void Renderer::createComputePipeline()
+void Renderer::createComputePipelines()
 {
-	auto computeModule = createShaderModule("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/compute.spv");
-
 	VkPushConstantRange pushConstantRange
 	{
 		.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
@@ -501,6 +543,15 @@ void Renderer::createComputePipeline()
 
 	vkCreatePipelineLayout(m_device->vk(), &layoutCreateInfo, nullptr, &m_computePipelineLayout);
 
+	createComputePipeline("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/heightfield.spv", m_heightfieldPipeline);
+	createComputePipeline("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/terrainbuild.spv", m_terrainBuildPipeline);
+	createComputePipeline("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/hydraulic.spv", m_hydraulicPipeline);
+}
+
+void Renderer::createComputePipeline(std::string filePath, VkPipeline& pipeline)
+{
+	auto computeModule = createShaderModule(filePath);
+
 	VkComputePipelineCreateInfo pipelineCreateInfo
 	{
 		.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
@@ -513,7 +564,7 @@ void Renderer::createComputePipeline()
 		},
 		.layout = m_computePipelineLayout
 	};
-	vkCreateComputePipelines(m_device->vk(), VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &m_computePipeline);
+	vkCreateComputePipelines(m_device->vk(), VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &pipeline);
 
 	vkDestroyShaderModule(m_device->vk(), computeModule, nullptr);
 }

@@ -127,7 +127,7 @@ std::vector<MeshData> Loader::LoadMeshes(const tinygltf::Model& model)
             terrain.textures.push_back(std::move(textureData));
     };
 
-    loadTerrainTexture("C:/Users/bryce/OneDrive/Desktop/Assets/terrain_sand.jpg", TextureType::DIFFUSE);
+    loadTerrainTexture("C:/Users/bryce/OneDrive/Desktop/Assets/terrain_diff.jpg", TextureType::DIFFUSE);
     loadTerrainTexture("C:/Users/bryce/OneDrive/Desktop/Assets/terrain_rough.jpg", TextureType::ROUGHNESS);
 
     meshDatas.push_back(terrain);

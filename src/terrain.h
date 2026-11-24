@@ -3,16 +3,33 @@
 
 namespace terrain
 {
-    inline constexpr float    kSize = 1000.0f;
-    inline constexpr uint32_t kResolution = 800;
+    inline constexpr float    kSize = 10000.0f;
+    inline constexpr uint32_t kResolution = 8000;
     inline constexpr uint32_t kVerticesPerSide = kResolution + 1;
     inline constexpr float    kTriangleSize = kSize / kResolution;
-    inline constexpr float    kNoiseScale = 0.02f;
-    inline constexpr float    kAmplitude = 40.0f;
+    inline constexpr float    kNoiseScale = 0.004f;
+    inline constexpr float    kAmplitude = 200.0f;
     inline constexpr float    kUvWorldSize = 15.0f;
-    inline constexpr int32_t  kOctaves = 10;
+    inline constexpr int32_t  kOctaves = 6;
     inline constexpr float    kLacunarity = 2.0f;
-    inline constexpr float    kGain = 0.55f;
+    inline constexpr float    kGain = 0.5f;
+
+    inline constexpr float    kDropletTravel = 150.0f;
+    inline constexpr float    kBrushWorldRadius = 3.0f; 
+    inline constexpr float    kDropletsPerCell = 1.5f;
+
+    inline constexpr int32_t  kDropletLifetime = int32_t(kDropletTravel / kTriangleSize);
+    inline constexpr int32_t  kBrushRadius = std::max(2, int32_t(kBrushWorldRadius / kTriangleSize));
+    inline constexpr uint32_t kDropletCount = uint32_t(kDropletsPerCell * kVerticesPerSide * kVerticesPerSide);
+    inline constexpr uint32_t kDropletsPerDispatch = 65'536;
+
+    inline constexpr float    kInertia = 0.3f;
+    inline constexpr float    kCapacityFactor = 4.0f;
+    inline constexpr float    kMinCapacity = 0.01f;
+    inline constexpr float    kErodeSpeed = 0.3f;
+    inline constexpr float    kDepositSpeed = 0.1f;
+    inline constexpr float    kEvaporateSpeed = 0.01f;
+    inline constexpr float    kGravity = 4.0f;
 }
 
 struct TerrainPushConstants
@@ -27,4 +44,19 @@ struct TerrainPushConstants
 	int32_t  octaves;
 	float    lacunarity;
 	float    gain;
+
+    uint32_t dropletOffset;
+    uint32_t dropletCount;
+    uint32_t seed;
+    int32_t  lifetime;
+    int32_t  brushRadius;
+    float    inertia;
+    float    capacityFactor;
+    float    minCapacity;
+    float    erodeSpeed;
+    float    depositSpeed;
+    float    evaporateSpeed;
+    float    gravity;
+    float    initialWater;
+    float    initialSpeed;
 };

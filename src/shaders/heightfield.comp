@@ -20,8 +20,8 @@ layout(buffer_reference, scalar) buffer HeightBuffer { float h[]; };
 
 layout(push_constant) uniform PushConstants
 {
-    VertexBuffer vertices; // slice of vertex buffer
-    HeightBuffer heights;  // heightfield buffer
+    VertexBuffer vertices;
+    HeightBuffer heights;
     uint  verticesPerSide;
     float triangleSize;
     float noiseScale;
@@ -30,6 +30,22 @@ layout(push_constant) uniform PushConstants
     int   octaves;
     float lacunarity;
     float gain;
+
+    // erosion (offset 48)
+    uint  dropletOffset;
+    uint  dropletCount;
+    uint  seed;
+    int   lifetime;
+    int   brushRadius;
+    float inertia;
+    float capacityFactor;
+    float minCapacity;
+    float erodeSpeed;
+    float depositSpeed;
+    float evaporateSpeed;
+    float gravity;
+    float initialWater;
+    float initialSpeed;
 } pc;
 
 uint pcg(uint v)
@@ -67,27 +83,31 @@ float perlin(vec2 p)
     return mix(mix(d00, d10, e.x), mix(d01, d11, e.x), e.y);
 }
 
-float fbm(vec2 p)
+float ridged(vec2 p)
 {
     float sum = 0.0;
-    float amplitude = 1.0;
+    float amplitude = 0.5;
     float frequency = 1.0;
-    float amplitudeSum = 0.0;
+    float weight = 1.0;
 
     for (int i = 0; i < pc.octaves; ++i)
     {
         vec2 offset = vec2(17.3, 31.7) * float(i);
-        sum += perlin(p * frequency + offset) * amplitude;
-        amplitudeSum += amplitude;
+        float n = max(0.0, 1.0 - abs(perlin(p * frequency + offset) * 1.4)); // ~[0,1], peaks at noise zero-crossings
+        n *= n;                      // sharpen the crease into a ridge
+        n *= weight;                 // later octaves only show up on existing ridges
+        weight = clamp(n * 2.0, 0.0, 1.0);
+
+        sum += n * amplitude;
         frequency *= pc.lacunarity;
         amplitude *= pc.gain;
     }
-    return sum / amplitudeSum;
+    return sum;                      // roughly [0, 1]
 }
 
 float height(vec2 xz)
 {
-    return fbm(xz * pc.noiseScale) * pc.amplitude;
+    return ridged(xz * pc.noiseScale) * pc.amplitude;
 }
 
 void main()
@@ -106,12 +126,4 @@ void main()
     uint index = id.x * pc.verticesPerSide + id.y;  // flattened vertex index in row major
 
     pc.heights.h[index] = h;
-
-    Vertex vert;
-    vert.position = vec3(px, h, pz);
-    vert.normal   = normalize(vec3(-dx, 2.0 * t, -dz));
-    vert.tangent  = vec4(normalize(vec3(2.0 * t, dx, 0.0)), -1.0);
-    vert.uv       = vec2(px, pz) / pc.uvWorldSize;
-    vert.color    = vec3(1.0); 
-    pc.vertices.v[index] = vert;
 }

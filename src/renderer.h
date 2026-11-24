@@ -53,10 +53,13 @@ private:
 	VkDescriptorPool m_descriptorPool;
 	VkDescriptorSetLayout m_bindlessSetLayout;
 	VkPipelineLayout m_geometryPipelineLayout;
-	VkPipelineLayout m_computePipelineLayout;
-
 	VkPipeline m_geometryPipeline;
-	VkPipeline m_computePipeline;
+	
+	// compute
+	VkPipelineLayout m_computePipelineLayout;
+	VkPipeline m_heightfieldPipeline;
+	VkPipeline m_terrainBuildPipeline;
+	VkPipeline m_hydraulicPipeline;
 
 	// per frame rendering objects
 	std::vector<Frame> m_frames;
@@ -74,7 +77,8 @@ private:
 
 	void createPipelineLayout();
 	void createGraphicsPipeline();
-	void createComputePipeline();
+	void createComputePipelines();
+	void createComputePipeline(std::string filePath, VkPipeline& pipeline);
 	void createRenderingObjects();
 	void createSynchronizationObjects();
 	void execute(VkCommandBuffer& cmd, uint32_t imageIndex, const DrawGlobals& drawGlobals, const std::vector<DrawItem>& drawItems); // draw call command recording
