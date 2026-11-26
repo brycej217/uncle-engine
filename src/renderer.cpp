@@ -201,11 +201,12 @@ void Renderer::CreateDescriptorSets(const std::vector<GPUTexture>& textures)
 	}
 }
 
-void Renderer::GenerateTerrain(const DrawGlobals& drawGlobals, const DrawItem& terrainItem)
+void Renderer::GenerateTerrain(Handle<GPUMesh> terrainMesh)
 {
-	/*
 	using namespace terrain;
 	VkDevice device = m_device->vk();
+
+	const GPUMesh* mesh = m_assets->Get(terrainMesh);
 
 	// create heightfield (grid of heights mirroring vertices)
 	BufferDesc heightfieldDesc
@@ -219,7 +220,7 @@ void Renderer::GenerateTerrain(const DrawGlobals& drawGlobals, const DrawItem& t
 	// point shader at heightfield and terrain's slice of vertex buffer
 	TerrainPushConstants pc
 	{
-		.vertices = bufferAddress(device, drawGlobals.vertexBuffer.lock()->vk()) + VkDeviceAddress(terrainItem.vertexOffset) * sizeof(Vertex),
+		.vertices = mesh->vertexBuffer,
 		.heights = bufferAddress(device, m_heightfield.vk()),
 		.verticesPerSide = kVerticesPerSide,
 		.triangleSize = kTriangleSize,
@@ -314,7 +315,7 @@ void Renderer::GenerateTerrain(const DrawGlobals& drawGlobals, const DrawItem& t
 	VK_CHECK(vkQueueSubmit(m_device->GetGraphicsQueue(), 1, &submitInfo, VK_NULL_HANDLE), "Terrain submit failed");
 	vkQueueWaitIdle(m_device->GetGraphicsQueue()); // one time wait for completion
 
-	vkFreeCommandBuffers(device, m_frames[0].commandPool, 1, &cmd);*/
+	vkFreeCommandBuffers(device, m_frames[0].commandPool, 1, &cmd);
 }
 
 void Renderer::PlaceAssets()

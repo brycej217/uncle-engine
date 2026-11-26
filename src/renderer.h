@@ -45,7 +45,7 @@ public:
 	void Render(const std::vector<GPUInstance>& instances); // render loop function (synchronization draw calls)
 	void Update(Camera* camera, float deltaTime);
 	void CreateDescriptorSets(const std::vector<GPUTexture>& textures);
-	void GenerateTerrain(const DrawGlobals& drawGlobals, const DrawItem& terrainItem);
+	void GenerateTerrain(Handle<GPUMesh> terrainMesh);
 	void PlaceAssets();
 
 private:

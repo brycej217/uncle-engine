@@ -28,13 +28,19 @@ void Assets::Init(const Device* device)
 
 Handle<Model> Assets::Load(const std::string& path)
 {
+	// return handle if in map
 	if (m_modelMap.find(path) != m_modelMap.end())
 	{
 		return m_modelMap[path];
 	}
 
-	ImportedModel importedModel = m_importer.Import(path);
+	// otherwise register imported model
+	ImportedModel model = m_importer.Import(path);
+	return Register(path, model);
+}
 
+Handle<Model> Assets::Register(const std::string& key, const ImportedModel& importedModel)
+{
 	// upload GPU resources
 	std::vector<Handle<GPUMesh>> meshes;
 	for (auto& importedMesh : importedModel.meshes)
@@ -59,20 +65,20 @@ Handle<Model> Assets::Load(const std::string& path)
 
 	for (auto& p : importedModel.parts)
 	{
-		model.parts.push_back({meshes[p.mesh].index, materials[p.material].index, p.local});
+		model.parts.push_back({ meshes[p.mesh].index, materials[p.material].index, p.local });
 	}
 
 	// add to model vector
-	Handle<Model> handle{static_cast<uint32_t>(m_models.size())};
-	m_models.push_back(model);
+	Handle<Model> handle{ static_cast<uint32_t>(m_models.size()) };
+	m_models.push_back(std::move(model));
 
 	// register model handle in map
-	m_modelMap[path] = handle;
+	m_modelMap[key] = handle;
 
 	return handle;
 }
 
-Handle<GPUMesh> Assets::CreateMesh(ImportedMesh& mesh)
+Handle<GPUMesh> Assets::CreateMesh(const ImportedMesh& mesh)
 {
 	GPUMesh gpuMesh{};
 	GPUMeshBacking gpuMeshBacking{};
@@ -107,7 +113,7 @@ Handle<GPUMesh> Assets::CreateMesh(ImportedMesh& mesh)
 	return m_pool.Add<GPUMesh>(gpuMesh);
 }
 
-Handle<GPUTexture> Assets::CreateTexture(ImportedTexture& texture)
+Handle<GPUTexture> Assets::CreateTexture(const ImportedTexture& texture)
 {
 	if (texture.pixels.empty())
 	{
@@ -134,7 +140,7 @@ Handle<GPUTexture> Assets::CreateTexture(ImportedTexture& texture)
 	return m_pool.Add<GPUTexture>(std::move(gpuTexture));
 }
 
-Handle<GPUMaterial> Assets::CreateMaterial(ImportedMaterial& material, std::vector<Handle<GPUTexture>>& textures)
+Handle<GPUMaterial> Assets::CreateMaterial(const ImportedMaterial& material, const std::vector<Handle<GPUTexture>>& textures)
 {
 	auto index = [&](int localIndex)
 	{

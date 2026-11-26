@@ -6,6 +6,7 @@
 #include "app.h"
 #include "structs.h"
 #include "config.h"
+#include "terrain.h"
 
 /*
 * Initialize app
@@ -33,17 +34,24 @@ void App::Run()
 	uint32_t frameCount = 0;
 
 	// load assets and create gpu resources
+	std::vector<GPUInstance> instances;
 	for (auto& path : config::assetPaths)
 	{
 		// load asset and spawn using handle
 		Handle<Model> handle = m_assets.Load(path);
-		m_scene.Spawn(handle, glm::mat4x4{ 1.0f });
+		m_scene.Spawn(handle, glm::mat4x4{ 1.0f }, instances);
 	}
+	Handle<Model> terrain = m_assets.Register("terrain", terrain::BuildModel());
+
+	m_assets.CreateGPUBuffers();
+	m_renderer.CreateDescriptorSets(m_assets.GetItems<GPUTexture>());
+
+	m_renderer.GenerateTerrain(Handle<GPUMesh>{ m_assets.Get(terrain)->parts[0].mesh });
 
 	// make gpu resources visible (flush)
-	m_assets.CreateGPUBuffers();
-	m_assets.CreateGPUInstanceBuffer(m_scene.GetInstances());
-	m_renderer.CreateDescriptorSets(m_assets.GetItems<GPUTexture>());
+	m_scene.Spawn(terrain, glm::translate(glm::mat4(1.0f), { 0.0f, 50.0f, 0.0f }), instances);
+
+	m_assets.CreateGPUInstanceBuffer(instances);
 
 	//m_renderer.GenerateTerrain(drawGlobals, drawItems.back()); // terrain is last mesh
 
@@ -75,7 +83,7 @@ void App::Run()
 
 		// renderer draw items retrieved from scene
 		m_renderer.Update(&m_camera, deltaTime);
-		m_renderer.Render(m_scene.GetInstances());
+		m_renderer.Render(instances);
 
 		// exit condition
 		if (glfwGetKey(m_window, GLFW_KEY_ESCAPE) == GLFW_PRESS)

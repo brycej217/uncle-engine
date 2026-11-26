@@ -21,6 +21,7 @@ set(CORE_SOURCES
     assets.cpp
     gltf_importer.cpp 
     scene.cpp 
+    terrain.cpp
 )
 
 set(CORE_HEADERS

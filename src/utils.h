@@ -7,6 +7,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <tiny_gltf.h>
+#include <stb_image.h>
+#include "structs.h"
 
 /*
 * Debug print function utilized by debug messenger
@@ -90,4 +92,20 @@ inline VkDeviceAddress bufferAddress(const VkDevice device, VkBuffer buffer)
         .buffer = buffer
     };
     return vkGetBufferDeviceAddress(device, &info);
+}
+
+inline ImportedTexture LoadTexture(const char* path, TextureType type)
+{
+    int w, h, c;
+    stbi_uc* data = stbi_load(path, &w, &h, &c, STBI_rgb_alpha);
+    if (!data) throw std::runtime_error(std::string("Failed to load texture ") + path);
+
+    ImportedTexture tex{};
+    tex.type = type;
+    tex.texWidth = static_cast<uint32_t>(w);
+    tex.texHeight = static_cast<uint32_t>(h);
+    tex.pixels.assign(data, data + size_t(w) * h * 4);
+    stbi_image_free(data);
+
+    return tex;
 }

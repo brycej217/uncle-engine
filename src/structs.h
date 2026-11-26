@@ -221,3 +221,41 @@ struct AttributeData
 		return buffer->data.data() + bufferView->byteOffset + accessor->byteOffset + i * static_cast<size_t>(stride);
 	}
 };
+
+// imports
+struct ImportedTexture
+{
+	TextureType type;
+	std::vector<uint8_t> pixels;
+	uint32_t texSize;
+	uint32_t texWidth;
+	uint32_t texHeight;
+};
+
+struct ImportedMaterial
+{
+	int diffuseTexture = -1;
+	int normalTexture = -1;
+	int roughnessTexture = -1;
+};
+
+struct ImportedMesh
+{
+	std::vector<Vertex> vertices;
+	std::vector<uint32_t> indices;
+};
+
+struct ImportedPart
+{
+	uint32_t mesh;
+	uint32_t material;
+	glm::mat4x4 local;
+};
+
+struct ImportedModel
+{
+	std::vector<ImportedTexture> textures;
+	std::vector<ImportedMaterial> materials;
+	std::vector<ImportedMesh> meshes;
+	std::vector<ImportedPart> parts;
+};

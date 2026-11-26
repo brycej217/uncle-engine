@@ -23,6 +23,7 @@ public:
 	void Init(const Device* device);
 
 	Handle<Model> Load(const std::string& path);
+	Handle<Model> Register(const std::string& key, const ImportedModel& model);
 	const Model* Get(Handle<Model> handle) const;
 	
 	// typed access into pool tables
@@ -57,7 +58,7 @@ private:
 	Buffer m_instanceBuffer;
 
 	// private creators
-	Handle<GPUMesh> CreateMesh(ImportedMesh& mesh);
-	Handle<GPUTexture> CreateTexture(ImportedTexture& texture);
-	Handle<GPUMaterial> CreateMaterial(ImportedMaterial& material, std::vector<Handle<GPUTexture>>& textures);
+	Handle<GPUMesh> CreateMesh(const ImportedMesh& mesh);
+	Handle<GPUTexture> CreateTexture(const ImportedTexture& texture);
+	Handle<GPUMaterial> CreateMaterial(const ImportedMaterial& material, const std::vector<Handle<GPUTexture>>& textures);
 };

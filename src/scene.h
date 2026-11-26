@@ -2,18 +2,16 @@
 
 #include "resources.h"
 #include "assets.h"
+#include "terrain.h"
 #include <vector>
 
 class Scene
 {
 private:
-	const Assets* m_assets;
-	std::vector<GPUInstance> m_instances;
-
-public:
-	void Init(const Assets* assets);
-
-	void Spawn(Handle<Model> handle, const glm::mat4x4& transform);
+	Assets* m_assets;
 	
-	std::vector<GPUInstance>& GetInstances() { return m_instances; }
+public:
+	void Init(Assets* assets);
+
+	void Spawn(Handle<Model> handle, const glm::mat4x4& transform, std::vector<GPUInstance>& out);
 };
