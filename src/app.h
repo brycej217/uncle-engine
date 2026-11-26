@@ -7,9 +7,7 @@
 
 #include "instance.h"
 #include "device.h"
-#include "resource_manager.h"
 #include "renderer.h"
-#include "loader.h"
 #include "camera.h"
 #include "assets.h"
 #include "scene.h"
@@ -35,8 +33,6 @@ private:
 	GLFWwindow* m_window = nullptr;
 	Instance m_instance;
 	Device m_device;
-	ResourceManager m_resources;
-	Loader m_loader;
 	Camera m_camera;
 	Renderer m_renderer;
 	Assets m_assets;

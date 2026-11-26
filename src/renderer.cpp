@@ -6,8 +6,6 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "utils.h"
-#include "buffer_resource.h"
-#include "image_resource.h"
 
 namespace
 {
@@ -205,6 +203,7 @@ void Renderer::CreateDescriptorSets(const std::vector<GPUTexture>& textures)
 
 void Renderer::GenerateTerrain(const DrawGlobals& drawGlobals, const DrawItem& terrainItem)
 {
+	/*
 	using namespace terrain;
 	VkDevice device = m_device->vk();
 
@@ -315,7 +314,7 @@ void Renderer::GenerateTerrain(const DrawGlobals& drawGlobals, const DrawItem& t
 	VK_CHECK(vkQueueSubmit(m_device->GetGraphicsQueue(), 1, &submitInfo, VK_NULL_HANDLE), "Terrain submit failed");
 	vkQueueWaitIdle(m_device->GetGraphicsQueue()); // one time wait for completion
 
-	vkFreeCommandBuffers(device, m_frames[0].commandPool, 1, &cmd);
+	vkFreeCommandBuffers(device, m_frames[0].commandPool, 1, &cmd);*/
 }
 
 void Renderer::PlaceAssets()

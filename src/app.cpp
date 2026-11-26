@@ -15,8 +15,6 @@ void App::Init()
 	createWindow(WINDOW_WIDTH, WINDOW_HEIGHT);
 	m_instance.Init(m_window);
 	m_device.Init(&m_instance);
-	m_resources.Init(&m_device);
-	m_loader.Init(&m_device, &m_resources);
 	m_camera.Init(m_window);
 	m_assets.Init(&m_device);
 	m_scene.Init(&m_assets);

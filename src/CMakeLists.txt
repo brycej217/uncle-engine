@@ -15,10 +15,8 @@ set(CORE_SOURCES
     renderer.cpp
     swapchain.cpp
     external.cpp
-    loader.cpp
     image.cpp
     camera.cpp
-    pool.cpp
     resources.cpp
     assets.cpp
     gltf_importer.cpp 
@@ -33,7 +31,6 @@ set(CORE_HEADERS
     swapchain.h
     utils.h
     structs.h
-    loader.h
     buffer.h
     image.h
     config.h
@@ -47,20 +44,11 @@ set(CORE_HEADERS
 )
 
 set(ECS_SOURCES
-    ecs/resource_manager.cpp 
-    ecs/buffer_resource.cpp
-    ecs/image_resource.cpp
-    ecs/mesh_resource.cpp
 )
 
 set(ECS_HEADERS
     ecs/entity.h
     ecs/component.h
-    ecs/resource.h
-    ecs/resource_manager.h
-    ecs/buffer_resource.h
-    ecs/image_resource.h
-    ecs/mesh_resource.h
 )
 
 set(SHADER_SOURCES
