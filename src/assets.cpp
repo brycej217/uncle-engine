@@ -1,0 +1,197 @@
+#include "assets.h"
+#include "utils.h"
+
+void Assets::Init(const Device* device)
+{
+	m_device = device;
+
+	// create default texture (white pixel)
+	GPUTexture gpuTexture;
+
+	uint32_t pixel = 0xFFFFFFFF;
+	ImageDesc pixelDesc
+	{
+		.size = sizeof(pixel),
+		.usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+		.allocFlags = 0,
+		.format = VK_FORMAT_R8G8B8A8_SRGB,
+		.layout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
+		.aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+		.width = 1,
+		.height = 1,
+	};
+	gpuTexture.image = m_device->createImage(pixelDesc, &pixel);
+
+	// upload to pool
+	m_pool.Add<GPUTexture>(std::move(gpuTexture));
+}
+
+Handle<Model> Assets::Load(const std::string& path)
+{
+	if (m_modelMap.find(path) != m_modelMap.end())
+	{
+		return m_modelMap[path];
+	}
+
+	ImportedModel importedModel = m_importer.Import(path);
+
+	// upload GPU resources
+	std::vector<Handle<GPUMesh>> meshes;
+	for (auto& importedMesh : importedModel.meshes)
+	{
+		meshes.push_back(CreateMesh(importedMesh)); // push back handle into slot corresponding to this mesh
+	}
+
+	std::vector<Handle<GPUTexture>> textures;
+	for (auto& importedTexture : importedModel.textures)
+	{
+		textures.push_back(CreateTexture(importedTexture));
+	}
+
+	std::vector<Handle<GPUMaterial>> materials;
+	for (auto& importedMaterial : importedModel.materials)
+	{
+		materials.push_back(CreateMaterial(importedMaterial, textures));
+	}
+
+	// construct model
+	Model model{};
+
+	for (auto& p : importedModel.parts)
+	{
+		model.parts.push_back({meshes[p.mesh].index, materials[p.material].index, p.local});
+	}
+
+	// add to model vector
+	Handle<Model> handle{static_cast<uint32_t>(m_models.size())};
+	m_models.push_back(model);
+
+	// register model handle in map
+	m_modelMap[path] = handle;
+
+	return handle;
+}
+
+Handle<GPUMesh> Assets::CreateMesh(ImportedMesh& mesh)
+{
+	GPUMesh gpuMesh{};
+	GPUMeshBacking gpuMeshBacking{};
+
+	BufferDesc vertexBufferDesc
+	{
+		.size = sizeof(Vertex) * mesh.vertices.size(),
+		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+		.allocFlags = 0,
+		.typeSize = sizeof(Vertex)
+	};
+
+	BufferDesc indexBufferDesc
+	{
+		.size = sizeof(uint32_t) * mesh.indices.size(),
+		.usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+		.allocFlags = 0,
+		.typeSize = sizeof(uint32_t)
+	};
+
+	// create mesh and fill in backing
+	gpuMeshBacking.vertexBuffer = m_device->createBuffer(vertexBufferDesc, mesh.vertices.data());
+	gpuMeshBacking.indexBuffer = m_device->createBuffer(indexBufferDesc, mesh.indices.data());
+
+	// fill in gpu mesh data
+	gpuMesh.vertexBuffer = bufferAddress(m_device->vk(), gpuMeshBacking.vertexBuffer.vk());
+	gpuMesh.indexBuffer = bufferAddress(m_device->vk(), gpuMeshBacking.indexBuffer.vk());
+	gpuMesh.indexCount = static_cast<uint32_t>(mesh.indices.size());
+
+	// upload to pool
+	m_pool.Add<GPUMeshBacking>(std::move(gpuMeshBacking));
+	return m_pool.Add<GPUMesh>(gpuMesh);
+}
+
+Handle<GPUTexture> Assets::CreateTexture(ImportedTexture& texture)
+{
+	if (texture.pixels.empty())
+	{
+		return Handle<GPUTexture>{ 0 };
+	}
+		
+	GPUTexture gpuTexture{};
+
+	ImageDesc imageDesc
+	{
+		.size = static_cast<VkDeviceSize>(texture.texWidth * texture.texHeight * 4),
+		.usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+		.allocFlags = 0,
+		.format = texture.type == TextureType::DIFFUSE ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM, // should not apply srgb decoding to normal/roughness maps
+		.layout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
+		.aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+		.width = static_cast<uint32_t>(texture.texWidth),
+		.height = static_cast<uint32_t>(texture.texHeight),
+	};
+
+	gpuTexture.image = m_device->createImage(imageDesc, texture.pixels.data());
+
+	// upload to pool
+	return m_pool.Add<GPUTexture>(std::move(gpuTexture));
+}
+
+Handle<GPUMaterial> Assets::CreateMaterial(ImportedMaterial& material, std::vector<Handle<GPUTexture>>& textures)
+{
+	auto index = [&](int localIndex)
+	{
+		return localIndex == -1 ? -1 : textures[localIndex].index;
+	};
+
+	GPUMaterial gpuMaterial
+	{
+		.diffuseTexture = index(material.diffuseTexture),
+		.normalTexture = index(material.normalTexture),
+		.roughnessTexture = index(material.roughnessTexture)
+	};
+
+	// upload to pool
+	return m_pool.Add<GPUMaterial>(gpuMaterial);
+}
+
+const Model* Assets::Get(Handle<Model> handle) const
+{
+	return &m_models[handle.index];
+}
+
+void Assets::CreateGPUBuffers()
+{
+	std::vector<GPUMesh> meshes = GetItems<GPUMesh>();
+	std::vector<GPUMaterial> materials = GetItems<GPUMaterial>();
+
+	BufferDesc meshBufferDesc
+	{
+		.size = sizeof(GPUMesh) * static_cast<uint32_t>(meshes.size()),
+		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+		.allocFlags = 0,
+		.typeSize = sizeof(GPUMesh)
+	};
+
+	BufferDesc materialBufferDesc
+	{
+		.size = sizeof(GPUMaterial) * static_cast<uint32_t>(materials.size()),
+		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+		.allocFlags = 0,
+		.typeSize = sizeof(GPUMaterial)
+	};
+
+	// create buffers
+	m_meshBuffer = m_device->createBuffer(meshBufferDesc, meshes.data());
+	m_materialBuffer = m_device->createBuffer(materialBufferDesc, materials.data());
+}
+
+void Assets::CreateGPUInstanceBuffer(std::vector<GPUInstance>& instances)
+{
+	BufferDesc instanceBufferDesc
+	{
+		.size = sizeof(GPUInstance) * static_cast<uint32_t>(instances.size()),
+		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+		.allocFlags = 0,
+		.typeSize = sizeof(GPUInstance)
+	};
+
+	m_instanceBuffer = m_device->createBuffer(instanceBufferDesc, instances.data());
+}

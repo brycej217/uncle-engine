@@ -9,7 +9,7 @@ MeshResource::MeshResource(const std::string& id, const MeshData& desc, const De
 	// request resource manager to append mesh data geometry to vertex and index ssbos
 	DrawItem drawItem{};
 	manager->AddGeometry(desc.vertices, desc.indices, drawItem);
-	drawItem.transformIndex = manager->AddTransform(desc.transform);
+	drawItem.firstInstance = manager->AddTransform(desc.transform);
 	drawItem.diffuseTextureIndex = -1;
 	drawItem.normalTextureIndex = -1;
 	drawItem.roughnessTextureIndex = -1;

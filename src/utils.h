@@ -65,7 +65,7 @@ inline glm::mat4x4 TRSToGLM(const std::vector<double>&translation, const std::ve
     return translateMat * rotationMat * scaleMat;
 }
 
-inline glm::mat4x4 nodeTransform(const tinygltf::Node & node)
+inline glm::mat4x4 gltfToGLM(const tinygltf::Node & node)
 {
     if (node.matrix.size() == 16) return matrixToGLM(node.matrix);
 
@@ -80,4 +80,14 @@ inline glm::mat4x4 nodeTransform(const tinygltf::Node & node)
         S = glm::scale(glm::mat4(1.0f),
             glm::vec3(node.scale[0], node.scale[1], node.scale[2]));
     return T * R * S;
+}
+
+inline VkDeviceAddress bufferAddress(const VkDevice device, VkBuffer buffer)
+{
+    VkBufferDeviceAddressInfo info
+    {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
+        .buffer = buffer
+    };
+    return vkGetBufferDeviceAddress(device, &info);
 }

@@ -28,6 +28,7 @@ public:
 
 	glm::mat4x4 GetViewMatrix() const;
 	glm::mat4x4 GetProjectionMatrix(float aspectRatio, float nearPlane = 0.1f, float farPlane = 100.0f) const;
+	glm::vec3 GetPosition() const { return position; }
 
 	// input methods
 	void processInput(GLFWwindow* window, float deltaTime);

@@ -18,7 +18,9 @@ void App::Init()
 	m_resources.Init(&m_device);
 	m_loader.Init(&m_device, &m_resources);
 	m_camera.Init(m_window);
-	m_renderer.Init(m_window, &m_instance, &m_device);
+	m_assets.Init(&m_device);
+	m_scene.Init(&m_assets);
+	m_renderer.Init(m_window, &m_instance, &m_device, &m_assets);
 }
 
 /*
@@ -35,15 +37,17 @@ void App::Run()
 	// load assets and create gpu resources
 	for (auto& path : config::assetPaths)
 	{
-		m_loader.Load(path);
+		// load asset and spawn using handle
+		Handle<Model> handle = m_assets.Load(path);
+		m_scene.Spawn(handle, glm::mat4x4{ 1.0f });
 	}
-	m_renderer.CreateDescriptorSets(m_loader.GetDrawGlobals());
 
-	// retrieve draw globals and items once at scene load time
-	const auto& drawGlobals = m_loader.GetDrawGlobals();
-	const auto& drawItems = m_loader.GetDrawItems();
+	// make gpu resources visible (flush)
+	m_assets.CreateGPUBuffers();
+	m_assets.CreateGPUInstanceBuffer(m_scene.GetInstances());
+	m_renderer.CreateDescriptorSets(m_assets.GetItems<GPUTexture>());
 
-	m_renderer.GenerateTerrain(drawGlobals, drawItems.back()); // terrain is last mesh
+	//m_renderer.GenerateTerrain(drawGlobals, drawItems.back()); // terrain is last mesh
 
 	while (!glfwWindowShouldClose(m_window))
 	{
@@ -73,7 +77,7 @@ void App::Run()
 
 		// renderer draw items retrieved from scene
 		m_renderer.Update(&m_camera, deltaTime);
-		m_renderer.Render(drawGlobals, drawItems);
+		m_renderer.Render(m_scene.GetInstances());
 
 		// exit condition
 		if (glfwGetKey(m_window, GLFW_KEY_ESCAPE) == GLFW_PRESS)

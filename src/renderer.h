@@ -4,6 +4,8 @@
 #include "device.h"
 #include "swapchain.h"
 #include "camera.h"
+#include "resources.h"
+#include "assets.h"
 
 #include "vulkan/vulkan.h"
 
@@ -19,13 +21,18 @@ struct Frame
 	VkDescriptorSet descriptorSet;
 };
 
+struct PushConstants
+{
+	VkDeviceAddress meshes;
+	VkDeviceAddress materials;
+	VkDeviceAddress instances;
+	VkDeviceAddress frame;
+};
+static_assert(sizeof(PushConstants) == 32);
+
 enum Binding
 {
-	VERTEX_BUFFER,
-	TEXTURES,
-	CAMERA_BUFFER,
-	TRANSFORM_BUFFER,
-	LIGHT_BUFFER
+	TEXTURES
 };
 
 /*
@@ -34,17 +41,19 @@ enum Binding
 class Renderer
 {
 public:
-	void Init(GLFWwindow* window, const Instance* instance, const Device* device);
-	void Render(const DrawGlobals& drawGlobals, const std::vector<DrawItem>& drawItems); // render loop function (synchronization draw calls)
+	void Init(GLFWwindow* window, const Instance* instance, const Device* device, Assets* assets);
+	void Render(const std::vector<GPUInstance>& instances); // render loop function (synchronization draw calls)
 	void Update(Camera* camera, float deltaTime);
-	void CreateDescriptorSets(const DrawGlobals& drawGlobals);
+	void CreateDescriptorSets(const std::vector<GPUTexture>& textures);
 	void GenerateTerrain(const DrawGlobals& drawGlobals, const DrawItem& terrainItem);
+	void PlaceAssets();
 
 private:
 	// borrowed handles
 	GLFWwindow* m_window;
 	const Instance* m_instance = nullptr;
 	const Device* m_device = nullptr;
+	Assets* m_assets = nullptr;
 
 	Swapchain m_swapchain;
 
@@ -52,8 +61,8 @@ private:
 	const uint32_t kMaxResources = 16384; // clamp to device limit
 	VkDescriptorPool m_descriptorPool;
 	VkDescriptorSetLayout m_bindlessSetLayout;
-	VkPipelineLayout m_geometryPipelineLayout;
-	VkPipeline m_geometryPipeline;
+	VkPipelineLayout m_graphicsPipelineLayout;
+	VkPipeline m_graphicsPipeline;
 	
 	// compute
 	VkPipelineLayout m_computePipelineLayout;
@@ -66,7 +75,7 @@ private:
 	std::vector<VkSemaphore> m_renderFinishedSemaphores;
 	
 	static constexpr uint32_t kFrames = 2;
-	DrawUniforms m_uniforms;
+	FrameUniforms m_uniforms;
 	uint32_t m_currentFrame = 0;
 	float m_time = 0;
 
@@ -81,7 +90,7 @@ private:
 	void createComputePipeline(std::string filePath, VkPipeline& pipeline);
 	void createRenderingObjects();
 	void createSynchronizationObjects();
-	void execute(VkCommandBuffer& cmd, uint32_t imageIndex, const DrawGlobals& drawGlobals, const std::vector<DrawItem>& drawItems); // draw call command recording
+	void execute(VkCommandBuffer& cmd, uint32_t imageIndex, const std::vector<GPUInstance>& instances); // draw call command recording
 
 	// command buffer recording methods
 	void beginCommandBuffer(VkCommandBuffer& cmd);

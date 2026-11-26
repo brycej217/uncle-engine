@@ -18,6 +18,11 @@ set(CORE_SOURCES
     loader.cpp
     image.cpp
     camera.cpp
+    pool.cpp
+    resources.cpp
+    assets.cpp
+    gltf_importer.cpp 
+    scene.cpp 
 )
 
 set(CORE_HEADERS
@@ -34,6 +39,11 @@ set(CORE_HEADERS
     config.h
     camera.h
     terrain.h
+    pool.h
+    resources.h
+    assets.h 
+    gltf_importer.h
+    scene.h 
 )
 
 set(ECS_SOURCES
@@ -54,8 +64,8 @@ set(ECS_HEADERS
 )
 
 set(SHADER_SOURCES
-    shaders/tri.vert
-    shaders/tri.frag)
+    shaders/vertex.glsl
+    shaders/fragment.glsl)
 
 add_executable(UncleEngine
     ${CORE_SOURCES}

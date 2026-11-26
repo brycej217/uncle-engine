@@ -25,28 +25,31 @@ struct Vertex
 	glm::vec2 uv{ 0.0, 0.0 };
 	glm::vec3 color{ 1.0, 1.0, 1.0 };
 };
+static_assert(sizeof(Vertex) == 60);
 
 // Uniform per-draw data
-struct DrawUniforms
+struct FrameUniforms
 {
 	glm::mat4 view;
 	glm::mat4 proj;
+	glm::vec3 cameraPos;
+	float time;
 };
+static_assert(sizeof(FrameUniforms) == 144);
 
 // Draw item (contains all information a renderer needs to render an object)
 struct DrawItem
 {
 	// VkDrawIndexedIndirectCommand
 	uint32_t indexCount;
+	uint32_t firstInstance;
 	uint32_t instanceCount;
 	uint32_t firstIndex;
 	int32_t vertexOffset;
-	uint32_t firstInstance;
 
-	uint32_t diffuseTextureIndex;
-	uint32_t transformIndex;
 
 	// material stuff MOVE TO MATERIAL STRUCT
+	uint32_t diffuseTextureIndex;
 	uint32_t normalTextureIndex;
 	uint32_t roughnessTextureIndex;
 };

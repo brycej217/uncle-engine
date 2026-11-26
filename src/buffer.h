@@ -1,6 +1,7 @@
 #pragma once
 
 #include <utility>
+#include <cstring>
 
 #include "vulkan/vulkan.h"
 #include "vma/vk_mem_alloc.h"

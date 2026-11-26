@@ -11,6 +11,8 @@
 #include "renderer.h"
 #include "loader.h"
 #include "camera.h"
+#include "assets.h"
+#include "scene.h"
 
 struct GLFWwindow;
 
@@ -37,6 +39,8 @@ private:
 	Loader m_loader;
 	Camera m_camera;
 	Renderer m_renderer;
+	Assets m_assets;
+	Scene m_scene;
 
 	void createWindow(uint32_t width, uint32_t height);
 };

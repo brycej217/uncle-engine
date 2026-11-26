@@ -329,7 +329,7 @@ glm::mat4x4 Loader::GetNodeTransform(const tinygltf::Model& model, const int ind
 bool Loader::NodeRecurse(const tinygltf::Model& model, const int index, int tinygltf::Node::* field, const tinygltf::Node& node,
     const glm::mat4x4& parentTransform, glm::mat4x4& transform)
 {
-    const glm::mat4x4 localTransform = parentTransform * nodeTransform(node);
+    const glm::mat4x4 localTransform = parentTransform * gltfToGLM(node);
 
     if (node.*field == index)
     {
