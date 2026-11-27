@@ -49,19 +49,31 @@ void App::Run()
 	Handle<Model> rocks = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/rock.glb");
 	ScatterAsset rocksRule
 	{
-		.local = glm::scale(glm::mat4x4{1.0f}, glm::vec3{5.0f}),
-		.slopeBand = { 0.35f, 0.55f, 0.85f, 0.95f },
-		.spacing = 40.0f,
+		.slopeBand = { 0.10f, 0.20f, 0.70f, 0.85f },
+		.heightBand = { -1.0f, -1.0f, 2.0f, 2.0f },
+		.spacing = 15.0f,
+		.density = 0.3f,
+		.scaleMin = 3.0f,
+		.scaleMax = 8.0f,
+		.alignToNormal = 0.8f, // mostly follows the slope
+		.sink = 0.25f,
+		.seed = 11,
 	};
 	m_scene.AddScatter(rocks, rocksRule, scatter);
 
 	// place scattered assets
-	Handle<Model> tree = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/tree.glb");
+	Handle<Model> tree = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/pine_tree.glb");
 	ScatterAsset treeRule
 	{
-		.local = glm::scale(glm::mat4x4{1.0f}, glm::vec3{8.0f}),
-		.slopeBand = { 0.35f, 0.55f, 0.85f, 0.95f },
-		.spacing = 50.0f,
+		.slopeBand = { -1.0f, -1.0f, 0.06f, 0.13f }, // full up to 20, gone by 30
+		.heightBand = { -1.0f, -1.0f, 0.55f, 0.70f }, // thin out from halfway up
+		.spacing = 15.0f,
+		.density = 0.2f,
+		.scaleMin = 12.0f,
+		.scaleMax = 18.0f,
+		.alignToNormal = 0.0f, // trees grow straight up
+		.sink = 0.05f, // just enough that the trunk doesn't float on slopes
+		.seed = 22,
 	};
 	m_scene.AddScatter(tree, treeRule, scatter);
 
@@ -86,14 +98,6 @@ void App::Run()
 
 	// create gpu visible instane buffer for rendering
 	m_assets.CreateGPUInstanceBuffer(instances);
-
-	uint64_t tris = 0;
-	for (uint32_t i = 0; i < static_cast<uint32_t>(instances.size()); ) {
-		uint32_t mesh = instances[i].mesh, first = i;
-		while (i < static_cast<uint32_t>(instances.size()) && instances[i].mesh == mesh) ++i;
-		tris += uint64_t(m_assets.Get(Handle<GPUMesh>{ mesh })->indexCount / 3)* (i - first);
-	}
-	std::printf("triangles per frame: %llu\n", tris);
 
 	while (!glfwWindowShouldClose(m_window))
 	{

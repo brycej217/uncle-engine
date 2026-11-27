@@ -102,28 +102,26 @@ float ridged(vec2 p)
         frequency *= pc.lacunarity;
         amplitude *= pc.gain;
     }
-    return sum;                      // roughly [0, 1]
+    return sum; // roughly [0, 1]
 }
 
 float height(vec2 xz)
 {
-    return ridged(xz * pc.noiseScale) * pc.amplitude;
+    vec2  p    = xz * pc.noiseScale;
+    float n    = ridged(p); 
+    float mask = perlin(p * 0.35 + vec2(91.7, 57.3)) * 0.5 + 0.5; 
+    mask       = smoothstep(0.35, 0.75, mask);
+    return (0.08 + 0.92 * mask) * n * pc.amplitude;
 }
 
 void main()
 {
-    uvec2 id = gl_GlobalInvocationID.xy;  // threadIdx.xy in grid
-    if (id.x >= pc.verticesPerSide || id.y >= pc.verticesPerSide) return; // grid isn't a multiple of 16
+    uvec2 id = gl_GlobalInvocationID.xy;
+    if (id.x >= pc.verticesPerSide || id.y >= pc.verticesPerSide) return;
 
-    float t  = pc.triangleSize;
-    float px = float(id.x) * t;
-    float pz = float(id.y) * t;
+    float px = float(id.x) * pc.triangleSize;
+    float pz = float(id.y) * pc.triangleSize;
 
-    float h  = height(vec2(px, pz));
-    float dx = height(vec2(px + t, pz)) - height(vec2(px - t, pz));
-    float dz = height(vec2(px, pz + t)) - height(vec2(px, pz - t));
-
-    uint index = id.x * pc.verticesPerSide + id.y;  // flattened vertex index in row major
-
-    pc.heights.h[index] = h;
+    uint index = id.x * pc.verticesPerSide + id.y;
+    pc.heights.h[index] = height(vec2(px, pz));
 }

@@ -335,7 +335,7 @@ void Renderer::GenerateTerrain(Handle<GPUMesh> terrainMesh)
 	vkFreeCommandBuffers(device, m_frames[0].commandPool, 1, &cmd);
 }
 
-static constexpr uint32_t kMaxPerAsset = 50'000;
+static constexpr uint32_t kMaxPerAsset = 500'000;
 static uint32_t gridSizeFor(float spacing) { return uint32_t(std::ceil(terrain::kSize / spacing)); }
 
 // calculate capacity required for instance buffer
@@ -466,6 +466,7 @@ std::vector<GPUInstance> Renderer::PlaceAssets(std::vector<ScatterAsset> scatter
 	{
 		uint32_t n = std::min(counts[asset], scatter[asset].capacity);
 		placed.insert(placed.end(), out + scatter[asset].firstSlot, out + scatter[asset].firstSlot + n);
+		std::printf("asset %u: %u passed, capacity %u\n", asset, counts[asset], scatter[asset].capacity);
 	}
 	return placed;
 }
