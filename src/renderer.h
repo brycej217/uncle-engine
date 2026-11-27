@@ -19,8 +19,10 @@ struct Frame
 	VkSemaphore imageAcquiredSemaphore; // signaled when image has been successfully acquired from swapchain
 	Buffer uniformBuffer;
 	VkDescriptorSet descriptorSet;
-	Buffer instanceBuffer;
-	Buffer shadowInstanceBuffer;
+	Buffer cameraDraws;
+	Buffer shadowDraws;
+	Buffer cameraVisible;
+	Buffer shadowVisible;
 };
 
 struct PushConstants
@@ -29,8 +31,23 @@ struct PushConstants
 	VkDeviceAddress materials;
 	VkDeviceAddress instances;
 	VkDeviceAddress frame;
+	VkDeviceAddress visible;
 };
-static_assert(sizeof(PushConstants) == 32);
+static_assert(sizeof(PushConstants) == 40);
+
+struct CullPushConstants
+{
+	VkDeviceAddress meshes;
+	VkDeviceAddress instances;
+	VkDeviceAddress draws;
+	VkDeviceAddress visible;
+	glm::vec4 planes[6];
+	glm::vec3 cameraPos; 
+	float maxDistance;
+	uint32_t instanceCount;
+	uint32_t planeMask;
+};
+static_assert(sizeof(CullPushConstants) == 152);
 
 enum Binding
 {
@@ -45,10 +62,10 @@ class Renderer
 {
 public:
 	void Init(GLFWwindow* window, const Instance* instance, const Device* device, Assets* assets);
-	void Render(const std::vector<GPUInstance>& instances); // render loop function (synchronization draw calls)
+	void Render(); // render loop function (synchronization draw calls)
 	void Update(Camera* camera, float deltaTime);
 	void CreateDescriptorSets(const std::vector<GPUTexture>& textures);
-	void CreateInstanceBuffers(uint32_t maxInstances);
+	void CreateDrawBuffers(const std::vector<GPUInstance>& instances);
 	void GenerateTerrain(Handle<GPUMesh> terrainMesh);
 	void SetEnvironment(uint32_t texture, float maxLod);
 	std::vector<GPUInstance> PlaceAssets(std::vector<ScatterAsset> scatter);
@@ -78,10 +95,13 @@ private:
 	VkPipeline m_hydraulicPipeline;
 	VkPipeline m_placementPipeline;
 
+	// cull
+	VkPipelineLayout m_cullPipelineLayout;
+	VkPipeline m_cullPipeline;
+
 	// per frame rendering objects
 	std::vector<Frame> m_frames;
 	std::vector<VkSemaphore> m_renderFinishedSemaphores;
-	std::vector<GPUInstance> m_visible;
 	
 	static constexpr uint32_t kFrames = 2;
 	FrameUniforms m_uniforms;
@@ -94,9 +114,13 @@ private:
 	// params
 	static constexpr float kDrawDistance = 5000.0f;
 
+	// culling
+	Buffer m_drawTemplate; // copied into draw buffers each frame
+	uint32_t m_meshCount = 0;
+	uint32_t m_instanceCount = 0;
+	
 	// shadow mapping
 	static constexpr uint32_t kShadowMapSize = 4096;
-	static constexpr float kShadowRadius = 1000.0f; // half-width of the shadowed square around the camera
 	static constexpr float kShadowDepth = 4000.0f;
 	static constexpr float kShadowDistance = 1000.0f;  // shadows stop this far from the camera
 	float m_shadowRadius = 0.0f;
@@ -105,7 +129,6 @@ private:
 	VkSampler m_shadowSampler;
 	glm::mat4 m_lightView;
 	glm::vec2 m_shadowCenter; // light-space xy of box center
-	std::vector<GPUInstance> m_shadowCasters;
 
 	Buffer m_heightfield;
 
@@ -116,12 +139,13 @@ private:
 	
 	// compute pipeline
 	void createComputePipelines();
-	void createComputePipeline(std::string filePath, VkPipeline& pipeline);
+	void createComputePipeline(std::string filePath, VkPipeline& pipeline, VkPipelineLayout layout);
 	void createRenderingObjects();
 	void createSynchronizationObjects();
-	void Cull(const std::vector<GPUInstance>& instances);
-	void execute(VkCommandBuffer& cmd, uint32_t imageIndex, const std::vector<GPUInstance>& instances); // draw call command recording
-	void drawBatches(VkCommandBuffer cmd, const std::vector<GPUInstance>& instances);
+	void cull(VkCommandBuffer cmd);
+	void execute(VkCommandBuffer& cmd, uint32_t imageIndex); // draw call command recording
+	void drawIndirect(VkCommandBuffer cmd, VkPipelineLayout layout, PushConstants pc,
+		const Buffer& draws, const Buffer& visible);
 	void shadowPass(VkCommandBuffer cmd, PushConstants pc);
 
 	// command buffer recording methods

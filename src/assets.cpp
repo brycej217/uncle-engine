@@ -98,13 +98,18 @@ Handle<GPUMesh> Assets::CreateMesh(const ImportedMesh& mesh)
 		.typeSize = sizeof(Vertex)
 	};
 
-	BufferDesc indexBufferDesc
-	{
-		.size = sizeof(uint32_t) * mesh.indices.size(),
-		.usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-		.allocFlags = 0,
-		.typeSize = sizeof(uint32_t)
-	};
+	// create mesh and fill in backing
+	gpuMeshBacking.vertexBuffer = m_device->createBuffer(vertexBufferDesc, mesh.vertices.data());
+
+	// fill in gpu mesh data
+	gpuMesh.vertexBuffer = bufferAddress(m_device->vk(), gpuMeshBacking.vertexBuffer.vk());
+	gpuMesh.indexCount = static_cast<uint32_t>(mesh.indices.size());
+	gpuMesh.firstIndex = static_cast<uint32_t>(m_allIndices.size());
+
+	// upload indices to global buffer
+	m_allIndices.insert(m_allIndices.end(), mesh.indices.begin(), mesh.indices.end());
+
+	//// BOUNDS
 
 	// compute bounds for mesh
 	glm::vec3 lo(FLT_MAX);
@@ -123,17 +128,9 @@ Handle<GPUMesh> Assets::CreateMesh(const ImportedMesh& mesh)
 		r2 = std::max(r2, glm::dot(v.position - center, v.position - center));
 	}
 
-	// create mesh and fill in backing
-	gpuMeshBacking.vertexBuffer = m_device->createBuffer(vertexBufferDesc, mesh.vertices.data());
-	gpuMeshBacking.indexBuffer = m_device->createBuffer(indexBufferDesc, mesh.indices.data());
-	gpuMeshBacking.boundsCenter = center;
-	gpuMeshBacking.boundsRadius = std::sqrt(r2);
-
-	// fill in gpu mesh data
-	gpuMesh.vertexBuffer = bufferAddress(m_device->vk(), gpuMeshBacking.vertexBuffer.vk());
-	gpuMesh.indexBuffer = bufferAddress(m_device->vk(), gpuMeshBacking.indexBuffer.vk());
-	gpuMesh.indexCount = static_cast<uint32_t>(mesh.indices.size());
-
+	gpuMesh.boundsCenter = center;
+	gpuMesh.boundsRadius = std::sqrt(r2);
+	
 	// upload to pool
 	m_pool.Add<GPUMeshBacking>(std::move(gpuMeshBacking));
 	return m_pool.Add<GPUMesh>(gpuMesh);
@@ -213,9 +210,19 @@ void Assets::CreateGPUBuffers()
 		.typeSize = sizeof(GPUMaterial)
 	};
 
+	BufferDesc indexBufferDesc
+	{
+		.size = sizeof(uint32_t) * static_cast<uint32_t>(m_allIndices.size()),
+		.usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+		.allocFlags = 0,
+		.typeSize = sizeof(uint32_t)
+	};
+
 	// create buffers
 	m_meshBuffer = m_device->createBuffer(meshBufferDesc, meshes.data());
 	m_materialBuffer = m_device->createBuffer(materialBufferDesc, materials.data());
+	m_indexBuffer = m_device->createBuffer(indexBufferDesc, m_allIndices.data());
+	m_allIndices = {}; // release CPU copy
 }
 
 void Assets::CreateGPUInstanceBuffer(std::vector<GPUInstance>& instances)
@@ -233,7 +240,13 @@ void Assets::CreateGPUInstanceBuffer(std::vector<GPUInstance>& instances)
 
 void Assets::SetMeshBounds(Handle<GPUMesh> mesh, const glm::vec3& center, float radius)
 {
-	GPUMeshBacking* backing = m_pool.Get(Handle<GPUMeshBacking>{ mesh.index });
-	backing->boundsCenter = center;
-	backing->boundsRadius = radius;
+	GPUMesh* gpuMesh = m_pool.Get(Handle<GPUMesh>{ mesh.index });
+	gpuMesh->boundsCenter = center;
+	gpuMesh->boundsRadius = radius;
+}
+
+void Assets::SetMaterialFlag(Handle<GPUMaterial> material, uint32_t flag)
+{
+	GPUMaterial* m = m_pool.Get(Handle<GPUMaterial>{ material.index });
+	m->flags = flag;
 }

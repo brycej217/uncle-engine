@@ -162,7 +162,7 @@ void Renderer::createPipelineLayout()
 	{
 		.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
 		.offset = 0,
-		.size = 64
+		.size = sizeof(PushConstants)
 	};
 
 	std::array<VkDescriptorSetLayout, 1> descriptorSetLayouts{ m_bindlessSetLayout };
@@ -257,22 +257,67 @@ void Renderer::CreateDescriptorSets(const std::vector<GPUTexture>& textures)
 	}
 }
 
-void Renderer::CreateInstanceBuffers(uint32_t maxInstances)
+void Renderer::CreateDrawBuffers(const std::vector<GPUInstance>& instances)
 {
-	BufferDesc desc
+	const std::vector<GPUMesh> meshes = m_assets->GetItems<GPUMesh>();
+	m_meshCount = uint32_t(meshes.size());
+	m_instanceCount = uint32_t(instances.size());
+
+	// how many instances use each mesh
+	std::vector<uint32_t> perMesh(m_meshCount, 0);
+	for (const GPUInstance& i : instances)
 	{
-		.size = sizeof(GPUInstance) * maxInstances,
-		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-		.allocFlags = VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT,
-		.typeSize = sizeof(GPUInstance)
-	};
-	for (auto& frame : m_frames)
-	{
-		frame.instanceBuffer = m_device->createBuffer(desc);
-		frame.shadowInstanceBuffer = m_device->createBuffer(desc);
+		++perMesh[i.mesh]; // index in by mesh id, get out number of instances
 	}
-	m_visible.reserve(maxInstances);
-	m_shadowCasters.reserve(maxInstances);
+
+	// fill in base indirect call for each emsh
+	std::vector<VkDrawIndexedIndirectCommand> cmds(m_meshCount);
+	uint32_t offset = 0;
+	for (uint32_t m = 0; m < m_meshCount; ++m)
+	{
+		cmds[m] = 
+		{ 
+			.indexCount = meshes[m].indexCount,
+			.instanceCount = 0, // filled in later by culling pass
+			.firstIndex = meshes[m].firstIndex, // offset into global index buffer
+			.vertexOffset = 0, // indices are stored locally, no need to add offset
+			.firstInstance = offset // give each mesh a static range in the visible list for filling in pointers
+		};
+		offset += perMesh[m];
+	}
+
+	// create template to be copied into frame draws
+	BufferDesc drawTemplateDesc
+	{
+		.size = sizeof(VkDrawIndexedIndirectCommand) * m_meshCount,
+		.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+		.allocFlags = 0,
+		.typeSize = sizeof(VkDrawIndexedIndirectCommand)
+	};
+	m_drawTemplate = m_device->createBuffer(drawTemplateDesc, cmds.data());
+
+	BufferDesc drawDesc
+	{ 
+		.size = sizeof(VkDrawIndexedIndirectCommand) * m_meshCount,
+		.usage = VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+			 VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+		.allocFlags = 0, 
+		.typeSize = sizeof(VkDrawIndexedIndirectCommand) };
+	BufferDesc visDesc
+	{ 
+		.size = sizeof(uint32_t) * m_instanceCount,
+		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+		.allocFlags = 0, 
+		.typeSize = sizeof(uint32_t) 
+	};
+
+	for (auto& f : m_frames)
+	{
+		f.cameraDraws = m_device->createBuffer(drawDesc);
+		f.shadowDraws = m_device->createBuffer(drawDesc);
+		f.cameraVisible = m_device->createBuffer(visDesc);
+		f.shadowVisible = m_device->createBuffer(visDesc);
+	}
 }
 
 void Renderer::GenerateTerrain(Handle<GPUMesh> terrainMesh)
@@ -1034,13 +1079,31 @@ void Renderer::createComputePipelines()
 
 	vkCreatePipelineLayout(m_device->vk(), &layoutCreateInfo, nullptr, &m_computePipelineLayout);
 
-	createComputePipeline("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/heightfield.spv", m_heightfieldPipeline);
-	createComputePipeline("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/terrainbuild.spv", m_terrainBuildPipeline);
-	createComputePipeline("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/hydraulic.spv", m_hydraulicPipeline);
-	createComputePipeline("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/place.spv", m_placementPipeline);
+	const std::string dir = "C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/";
+	createComputePipeline(dir + "heightfield.spv", m_heightfieldPipeline, m_computePipelineLayout);
+	createComputePipeline(dir + "terrainbuild.spv", m_terrainBuildPipeline, m_computePipelineLayout);
+	createComputePipeline(dir + "hydraulic.spv", m_hydraulicPipeline, m_computePipelineLayout);
+	createComputePipeline(dir + "place.spv", m_placementPipeline, m_computePipelineLayout);
+
+	// culling pipeline
+	VkPushConstantRange cullRange
+	{ 
+		VK_SHADER_STAGE_COMPUTE_BIT, 
+		0, 
+		sizeof(CullPushConstants) 
+	};
+	VkPipelineLayoutCreateInfo cullLayoutInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+		.pushConstantRangeCount = 1,
+		.pPushConstantRanges = &cullRange,
+	};
+	VK_CHECK(vkCreatePipelineLayout(m_device->vk(), &cullLayoutInfo, nullptr, &m_cullPipelineLayout),
+		"Failed to create cull pipeline layout");
+	createComputePipeline(dir + "cull.spv", m_cullPipeline, m_cullPipelineLayout);
 }
 
-void Renderer::createComputePipeline(std::string filePath, VkPipeline& pipeline)
+void Renderer::createComputePipeline(std::string filePath, VkPipeline& pipeline, VkPipelineLayout layout)
 {
 	auto computeModule = createShaderModule(filePath);
 
@@ -1054,7 +1117,7 @@ void Renderer::createComputePipeline(std::string filePath, VkPipeline& pipeline)
 			.module = computeModule,
 			.pName = "main"
 		},
-		.layout = m_computePipelineLayout
+		.layout = layout
 	};
 	vkCreateComputePipelines(m_device->vk(), VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &pipeline);
 
@@ -1221,60 +1284,66 @@ namespace
 		return planes;
 	}
 
-	bool sphereInFrustum(const std::array<glm::vec4, 6>& planes, const glm::vec3& center, float radius)
-	{
-		for (const auto& plane : planes)
-		{
-			if (glm::dot(glm::vec3(plane), center) + plane.w < -radius) return false; 
-		}
-
-		return true;
-	}
 }
 
-void Renderer::Cull(const std::vector<GPUInstance>& instances)
+void Renderer::cull(VkCommandBuffer cmd)
 {
-	const auto planes = extractPlanes(m_uniforms.proj * m_uniforms.view);
-	const glm::vec3 cameraPosition = m_uniforms.cameraPos;
+	Frame& frame = m_frames[m_currentFrame];
+	const VkDevice device = m_device->vk();
+	const VkDeviceSize drawBytes = sizeof(VkDrawIndexedIndirectCommand) * m_meshCount;
 
-	m_visible.clear();
-	m_shadowCasters.clear();
-	for (const GPUInstance& instance : instances)
+	// reset instanceCounts by copying template into camera and shadow draws
+	VkBufferCopy region{ 0, 0, drawBytes };
+	vkCmdCopyBuffer(cmd, m_drawTemplate.vk(), frame.cameraDraws.vk(), 1, &region);
+	vkCmdCopyBuffer(cmd, m_drawTemplate.vk(), frame.shadowDraws.vk(), 1, &region);
+
+	// make sure writes are flushed before compute work
+	memoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+		VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+
+	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_cullPipeline);
+
+	CullPushConstants pc
 	{
-		const GPUMeshBacking* backing = m_assets->Get(Handle<GPUMeshBacking>{ instance.mesh });
-		
-		// 0.0f is signal to skip culling
-		if (backing->boundsRadius == 0.0f) 
-		{ 
-			m_visible.push_back(instance); 
-			continue; 
-		}
+		.meshes = bufferAddress(device, m_assets->GetMeshBuffer().vk()),
+		.instances = bufferAddress(device, m_assets->GetInstanceBuffer().vk()),
+		.draws = bufferAddress(device, frame.cameraDraws.vk()),
+		.visible = bufferAddress(device, frame.cameraVisible.vk()),
+		.cameraPos = m_uniforms.cameraPos,
+		.maxDistance = kDrawDistance,
+		.instanceCount = m_instanceCount,
+		.planeMask = 0x3F,
+	};
+	const uint32_t groups = (m_instanceCount + 63) / 64; // 64 local
 
-		// extract center and scale bounds radius by instance transform
-		glm::vec3 center = glm::vec3(instance.transform * glm::vec4(backing->boundsCenter, 1.0f));
-		float scale = std::max({ glm::length(glm::vec3(instance.transform[0])),
-							 glm::length(glm::vec3(instance.transform[1])),
-							 glm::length(glm::vec3(instance.transform[2])) });
-		float radius = backing->boundsRadius * scale;
+	// camera: all 6 planes + draw distance
+	auto camPlanes = extractPlanes(m_uniforms.proj * m_uniforms.view);
+	std::copy(camPlanes.begin(), camPlanes.end(), pc.planes);
 
-		if (glm::length(center - cameraPosition) - radius > kDrawDistance) continue; // distance cull
-		if (!sphereInFrustum(planes, center, radius)) continue; // frustum cull
-		m_visible.push_back(instance);
+	vkCmdPushConstants(cmd, m_cullPipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+	vkCmdDispatch(cmd, groups, 1, 1);
 
-		// shadow culling (casters must be within camera box when transformed to light space)
-		glm::vec3 ls = glm::vec3(m_lightView * glm::vec4(center, 1.0f));
-		if (std::abs(ls.x - m_shadowCenter.x) <= kShadowRadius + radius &&
-			std::abs(ls.y - m_shadowCenter.y) <= kShadowRadius + radius)
-		{
-			m_shadowCasters.push_back(instance);
-		}
-	}
+	// sun: light box sides
+	auto lightPlanes = extractPlanes(m_uniforms.lightViewProj);
+	std::copy(lightPlanes.begin(), lightPlanes.end(), pc.planes);
+
+	pc.draws = bufferAddress(device, frame.shadowDraws.vk());
+	pc.visible = bufferAddress(device, frame.shadowVisible.vk());
+	pc.maxDistance = 0.0f; 
+	pc.planeMask = 0x2F;
+
+	vkCmdPushConstants(cmd, m_cullPipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+	vkCmdDispatch(cmd, groups, 1, 1);
+
+	memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
+		VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
+		VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT);
 }
 
 /*
 * Conduct render loop (synchronization between CPU, GPU and presentation engine)
 */
-void Renderer::Render(const std::vector<GPUInstance>& instances)
+void Renderer::Render()
 {
 	Frame& frame = m_frames[m_currentFrame];
 	vkWaitForFences(m_device->vk(), 1, &frame.fence, VK_TRUE, UINT64_MAX); // wait until commands from frame slot are done executing before writing more to command buffer
@@ -1292,19 +1361,17 @@ void Renderer::Render(const std::vector<GPUInstance>& instances)
 	}
 	vkResetFences(m_device->vk(), 1, &frame.fence); // consume wait and begin writing commands to frame command buffer
 
+	vkResetCommandBuffer(frame.commandBuffer, 0);
+	beginCommandBuffer(frame.commandBuffer); // begin recording commands
+
 	// culling
-	Cull(instances);
-	std::memcpy(frame.instanceBuffer.map(), m_visible.data(), m_visible.size() * sizeof(GPUInstance));
-	std::memcpy(frame.shadowInstanceBuffer.map(), m_shadowCasters.data(), m_shadowCasters.size() * sizeof(GPUInstance));
+	cull(frame.commandBuffer);
 
 	// copy into frame's uniform buffer
 	// Note: at this point the commands from the this frame slot have finished executing thus we will not be writing to memory in use by GPU
 	std::memcpy(frame.uniformBuffer.map(), &m_uniforms, sizeof(FrameUniforms)); 
 
-	vkResetCommandBuffer(frame.commandBuffer, 0);
-	beginCommandBuffer(frame.commandBuffer); // begin recording commands
-
-	execute(frame.commandBuffer, imageIndex, m_visible); // DRAW CALL COMMANDS
+	execute(frame.commandBuffer, imageIndex); // DRAW CALL COMMANDS
 
 	vkEndCommandBuffer(frame.commandBuffer); // stop recording commands
 
@@ -1359,19 +1426,18 @@ void Renderer::Render(const std::vector<GPUInstance>& instances)
 /*
 * Fill command buffer with rendering commands
 */
-void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, const std::vector<GPUInstance>& instances)
+void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex)
 {
 	const VkDevice device = m_device->vk();
+	Frame& frame = m_frames[m_currentFrame];
+
 	PushConstants pc
 	{
 		.meshes = bufferAddress(device, m_assets->GetMeshBuffer().vk()),
 		.materials = bufferAddress(device, m_assets->GetMaterialBuffer().vk()),
-		.instances = bufferAddress(device, m_frames[m_currentFrame].instanceBuffer.vk()),
-		.frame = bufferAddress(device, m_frames[m_currentFrame].uniformBuffer.vk())
+		.instances = bufferAddress(device, m_assets->GetInstanceBuffer().vk()), // static, all instances
+		.frame = bufferAddress(device, frame.uniformBuffer.vk()),
 	};
-
-	// bind pipeline (signals to GPU that it can expect certain inputs so it can prepare/optimize)
-	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_graphicsPipeline);
 	
 	// describe which specific resources will implement the descriptor set layout interface
 	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_graphicsPipelineLayout,
@@ -1463,7 +1529,7 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, const std::vec
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_graphicsPipeline);
 	vkCmdPushConstants(cmd, m_graphicsPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
 		0, sizeof(PushConstants), &pc);
-	drawBatches(cmd, instances);
+	drawIndirect(cmd, m_graphicsPipelineLayout, pc, frame.cameraDraws, frame.cameraVisible);
 
 	// sky pass
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_skyPipeline);
@@ -1476,27 +1542,13 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, const std::vec
 	m_device->transitionImageLayout(cmd, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_ASPECT_COLOR_BIT);
 }
 
-void Renderer::drawBatches(VkCommandBuffer cmd, const std::vector<GPUInstance>& instances)
+void Renderer::drawIndirect(VkCommandBuffer cmd, VkPipelineLayout layout, PushConstants pc,
+	const Buffer& draws, const Buffer& visible)
 {
-	const uint32_t count = static_cast<uint32_t>(instances.size());
-	uint32_t i = 0;
-
-	while (i < count)
-	{
-		const uint32_t mesh = instances[i].mesh;
-		const uint32_t first = i;
-
-		// collect instances with the same mesh
-		while (i < count && instances[i].mesh == mesh)
-		{
-			++i;
-		}
-
-		const GPUMesh* m = m_assets->Get(Handle<GPUMesh>{ mesh });
-		const GPUMeshBacking* b = m_assets->Get(Handle<GPUMeshBacking>{ mesh });
-		vkCmdBindIndexBuffer(cmd, b->indexBuffer.vk(), 0, VK_INDEX_TYPE_UINT32);
-		vkCmdDrawIndexed(cmd, m->indexCount, i - first, 0, 0, first); // gl_InstanceIndex = first + n
-	}
+	pc.visible = bufferAddress(m_device->vk(), visible.vk());
+	vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+	vkCmdBindIndexBuffer(cmd, m_assets->GetIndexBuffer().vk(), 0, VK_INDEX_TYPE_UINT32);
+	vkCmdDrawIndexedIndirect(cmd, draws.vk(), 0, m_meshCount, sizeof(VkDrawIndexedIndirectCommand));
 }
 
 void Renderer::shadowPass(VkCommandBuffer cmd, PushConstants pc)
@@ -1547,10 +1599,8 @@ void Renderer::shadowPass(VkCommandBuffer cmd, PushConstants pc)
 	vkCmdSetScissor(cmd, 0, 1, &scissor);
 
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_shadowPipeline);
-	pc.instances = bufferAddress(m_device->vk(), m_frames[m_currentFrame].shadowInstanceBuffer.vk()); // attach castable instances
-	vkCmdPushConstants(cmd, m_graphicsPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-		0, sizeof(PushConstants), &pc);
-	drawBatches(cmd, m_shadowCasters);
+	Frame& frame = m_frames[m_currentFrame];
+	drawIndirect(cmd, m_graphicsPipelineLayout, pc, frame.shadowDraws, frame.shadowVisible);
 
 	vkCmdEndRendering(cmd);
 

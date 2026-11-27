@@ -197,6 +197,8 @@ void Device::createLogicalDevice()
 		.pNext = &enabled12,
 		.features = 
 		{
+			.multiDrawIndirect = VK_TRUE,
+			.drawIndirectFirstInstance = VK_TRUE,
 			.samplerAnisotropy = VK_TRUE // sharpens textures viewed at steep angles
 		}
 	};

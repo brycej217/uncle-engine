@@ -43,6 +43,15 @@ void App::Run()
 	}
 	Handle<Model> terrain = m_assets.Register("terrain", terrain::BuildModel());
 
+	Handle<GPUMesh> terrainMesh{ m_assets.Get(terrain)->parts[0].mesh };
+	Handle<GPUMaterial> terrainMaterial{ m_assets.Get(terrain)->parts[0].material };
+	{
+		using namespace terrain;
+		const glm::vec3 halfExtent{ kSize * 0.5f, kAmplitude * 0.5f, kSize * 0.5f };
+		m_assets.SetMeshBounds(terrainMesh, halfExtent, glm::length(halfExtent) * 1.05f);
+	}
+	m_assets.SetMaterialFlag(terrainMaterial, MATERIAL_TERRAIN);
+
 	// place scattered assets
 	std::vector<ScatterAsset> scatter;
 
@@ -89,19 +98,13 @@ void App::Run()
 	m_renderer.GenerateTerrain(Handle<GPUMesh>{ m_assets.Get(terrain)->parts[0].mesh });
 	m_scene.Spawn(terrain, glm::mat4(1.0f), instances); // place in word by appending to instance buffer
 
-	// set terrain bounds to 0 to signal to skip culling
-	Handle<GPUMesh> terrainMesh{ m_assets.Get(terrain)->parts[0].mesh };
-	using namespace terrain;
-	const glm::vec3 halfExtent{ kSize * 0.5f, kAmplitude * 0.5f, kSize * 0.5f };
-	m_assets.SetMeshBounds(terrainMesh, halfExtent, glm::length(halfExtent) * 1.05f);
-
 	// create scattered instance buffer in compute and append to instances
 	std::vector <GPUInstance> placed = m_renderer.PlaceAssets(scatter);
 	instances.insert(instances.end(), placed.begin(), placed.end());
-	m_renderer.CreateInstanceBuffers(static_cast<uint32_t>(instances.size()));
 
 	// create gpu visible instane buffer for rendering
 	m_assets.CreateGPUInstanceBuffer(instances);
+	m_renderer.CreateDrawBuffers(instances);
 
 	while (!glfwWindowShouldClose(m_window))
 	{
@@ -131,7 +134,7 @@ void App::Run()
 
 		// renderer draw items retrieved from scene
 		m_renderer.Update(&m_camera, deltaTime);
-		m_renderer.Render(instances);
+		m_renderer.Render();
 
 		// exit condition
 		if (glfwGetKey(m_window, GLFW_KEY_ESCAPE) == GLFW_PRESS)

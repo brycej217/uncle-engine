@@ -5,7 +5,8 @@
 // depth-only pass from the sun
 void main()
 {
-    GPUInstance instance = pc.instances.i[gl_InstanceIndex];
+    uint instanceId = pc.visible.i[gl_InstanceIndex];
+    GPUInstance instance = pc.instances.i[instanceId];
     GPUMesh mesh = pc.meshes.m[instance.mesh];
     Vertex  v = mesh.vertexBuffer.v[gl_VertexIndex];
 

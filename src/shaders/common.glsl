@@ -8,6 +8,7 @@
 #extension GL_EXT_nonuniform_qualifier    : require
 
 const uint NO_TEXTURE = 0xFFFFFFFFu; // material slot unused
+const uint INVALID_MESH = 0xFFFFFFFFu;
 
 struct Vertex
 {
@@ -21,12 +22,14 @@ struct Vertex
 layout(buffer_reference, scalar) readonly buffer Vertices { Vertex   v[]; };
 layout(buffer_reference, scalar) readonly buffer Indices  { uint     i[]; }; // unused: index buffer is bound
 
-struct GPUMesh
-{
-    Vertices vertexBuffer; // 64-bit device address
-    Indices  indexBuffer;  // 64-bit device address
-    uint     indexCount;
-    uint     _pad;
+struct GPUMesh 
+{ 
+    Vertices vertexBuffer; 
+    Indices indexBuffer; 
+    uint indexCount; 
+    uint firstIndex;
+    vec3 boundsCenter; 
+    float boundsRadius; 
 };
 
 struct GPUMaterial
@@ -34,7 +37,9 @@ struct GPUMaterial
     uint diffuseTexture;
     uint normalTexture;
     uint roughnessTexture; 
+    uint flags;
 };
+const uint MATERIAL_TERRAIN = 1u;
 
 struct GPUInstance
 {
@@ -48,6 +53,7 @@ struct GPUInstance
 layout(buffer_reference, scalar) readonly buffer Meshes    { GPUMesh     m[]; };
 layout(buffer_reference, scalar) readonly buffer Materials { GPUMaterial m[]; };
 layout(buffer_reference, scalar) readonly buffer Instances { GPUInstance i[]; };
+layout(buffer_reference, scalar) readonly buffer Visible { uint i[]; };
 
 layout(buffer_reference, scalar) readonly buffer Frame
 {
@@ -75,6 +81,7 @@ layout(push_constant, scalar) uniform PushConstants
     Materials materials;
     Instances instances;
     Frame     frame;
+    Visible visible;
 } pc;
 
 layout(set = 0, binding = 0) uniform sampler2D textures[];

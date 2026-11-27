@@ -17,19 +17,23 @@ struct Handle
 struct GPUMesh
 {
 	VkDeviceAddress vertexBuffer;
-	VkDeviceAddress indexBuffer;
+	VkDeviceAddress indexBuffer; // unused (old system)
 	uint32_t indexCount;
-	uint32_t _pad;
+	uint32_t firstIndex;
+	glm::vec3 boundsCenter;
+	float boundsRadius; // 0 is signal to never cull
 };
-static_assert(sizeof(GPUMesh) == 24);
+static_assert(sizeof(GPUMesh) == 40);
 
+constexpr uint32_t MATERIAL_TERRAIN = 1u;
 struct GPUMaterial
 {
 	uint32_t diffuseTexture = -1;
 	uint32_t normalTexture = -1;
 	uint32_t roughnessTexture = -1;
+	uint32_t flags = 0;
 };
-static_assert(sizeof(GPUMaterial) == 12);
+static_assert(sizeof(GPUMaterial) == 16);
 
 struct GPUTexture
 {
@@ -52,6 +56,4 @@ struct GPUMeshBacking
 {
 	Buffer vertexBuffer;
 	Buffer indexBuffer;
-	glm::vec3 boundsCenter{ 0.0f }; // mesh local bounds
-	float boundsRadius = 0.0f; // 0 = never cull
 };
