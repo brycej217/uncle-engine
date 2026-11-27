@@ -48,6 +48,7 @@ public:
 	void CreateDescriptorSets(const std::vector<GPUTexture>& textures);
 	void CreateInstanceBuffers(uint32_t maxInstances);
 	void GenerateTerrain(Handle<GPUMesh> terrainMesh);
+	void SetEnvironment(uint32_t texture, float maxLod);
 	std::vector<GPUInstance> PlaceAssets(std::vector<ScatterAsset> scatter);
 
 private:
@@ -65,6 +66,7 @@ private:
 	VkDescriptorSetLayout m_bindlessSetLayout;
 	VkPipelineLayout m_graphicsPipelineLayout;
 	VkPipeline m_graphicsPipeline;
+	VkPipeline m_skyPipeline;
 	
 	// compute
 	VkPipelineLayout m_computePipelineLayout;
@@ -86,10 +88,16 @@ private:
 	Image m_depthImage;
 	VkSampler m_sampler; // TODO: create various samplers
 
+	// params
+	static constexpr float kDrawDistance = 5000.0f;
+
 	Buffer m_heightfield;
 
 	void createPipelineLayout();
 	void createGraphicsPipeline();
+	void createSkyPipeline();
+	
+	// compute pipeline
 	void createComputePipelines();
 	void createComputePipeline(std::string filePath, VkPipeline& pipeline);
 	void createRenderingObjects();

@@ -2,6 +2,7 @@
 
 #include <utility>
 #include <cstring>
+#include <cmath>
 
 #include "vulkan/vulkan.h"
 #include "vma/vk_mem_alloc.h"
@@ -22,7 +23,13 @@ struct ImageDesc
 	VkImageAspectFlags aspect;
 	uint32_t width;
 	uint32_t height;
+	uint32_t mipLevels = 1;
 };
+
+inline uint32_t MipLevelsFor(uint32_t width, uint32_t height)
+{
+	return static_cast<uint32_t>(std::floor(std::log2(std::max(width, height)))) + 1;
+}
 
 class Image
 {

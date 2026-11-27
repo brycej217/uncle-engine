@@ -78,6 +78,13 @@ Handle<Model> Assets::Register(const std::string& key, const ImportedModel& impo
 	return handle;
 }
 
+Handle<GPUTexture> Assets::LoadEnvironment(const std::string& path)
+{
+	ImportedTexture hdr = LoadHDR(path);
+	m_envMipLevels = uint32_t(std::floor(std::log2(std::max(hdr.texWidth, hdr.texHeight)))) + 1;
+	return m_environment = CreateTexture(hdr);
+}
+
 Handle<GPUMesh> Assets::CreateMesh(const ImportedMesh& mesh)
 {
 	GPUMesh gpuMesh{};
@@ -141,16 +148,19 @@ Handle<GPUTexture> Assets::CreateTexture(const ImportedTexture& texture)
 		
 	GPUTexture gpuTexture{};
 
+	const bool hdr = texture.type == TextureType::HDR;
 	ImageDesc imageDesc
 	{
-		.size = static_cast<VkDeviceSize>(texture.texWidth * texture.texHeight * 4),
+		.size = VkDeviceSize(texture.texWidth) * texture.texHeight * (hdr ? 8 : 4),
 		.usage = VK_IMAGE_USAGE_SAMPLED_BIT,
 		.allocFlags = 0,
-		.format = texture.type == TextureType::DIFFUSE ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM, // should not apply srgb decoding to normal/roughness maps
+		.format = hdr ? VK_FORMAT_R16G16B16A16_SFLOAT
+			  : (texture.type == TextureType::DIFFUSE ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM), // diffuse uses srgb otherwise unorm
 		.layout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
 		.aspect = VK_IMAGE_ASPECT_COLOR_BIT,
 		.width = static_cast<uint32_t>(texture.texWidth),
 		.height = static_cast<uint32_t>(texture.texHeight),
+		.mipLevels = MipLevelsFor(texture.texWidth, texture.texHeight)
 	};
 
 	gpuTexture.image = m_device->createImage(imageDesc, texture.pixels.data());

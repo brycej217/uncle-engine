@@ -77,6 +77,10 @@ void App::Run()
 	};
 	m_scene.AddScatter(tree, treeRule, scatter);
 
+	// environment mapping
+	Handle<GPUTexture> env = m_assets.LoadEnvironment("C:/Users/bryce/OneDrive/Desktop/Assets/sky.hdr");
+	m_renderer.SetEnvironment(env.index, float(m_assets.EnvironmentMapMipLevels() - 1));
+
 	// create gpu tables and textures
 	m_assets.CreateGPUBuffers();
 	m_renderer.CreateDescriptorSets(m_assets.GetItems<GPUTexture>());

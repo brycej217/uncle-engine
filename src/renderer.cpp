@@ -45,6 +45,7 @@ void Renderer::Init(GLFWwindow* const window, const Instance* instance, const De
 	m_swapchain.Init(window, m_instance, m_device);
 	createPipelineLayout();
 	createGraphicsPipeline();
+	createSkyPipeline();
 	createComputePipelines();
 	createRenderingObjects();
 	createSynchronizationObjects();
@@ -335,6 +336,12 @@ void Renderer::GenerateTerrain(Handle<GPUMesh> terrainMesh)
 	vkFreeCommandBuffers(device, m_frames[0].commandPool, 1, &cmd);
 }
 
+void Renderer::SetEnvironment(uint32_t texture, float maxLod)
+{
+	m_uniforms.envTexture = texture;
+	m_uniforms.envMaxLod = maxLod;
+}
+
 static constexpr uint32_t kMaxPerAsset = 500'000;
 static uint32_t gridSizeFor(float spacing) { return uint32_t(std::ceil(terrain::kSize / spacing)); }
 
@@ -552,7 +559,7 @@ void Renderer::createGraphicsPipeline()
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
 		.depthTestEnable = VK_TRUE,
 		.depthWriteEnable = VK_TRUE,
-		.depthCompareOp = VK_COMPARE_OP_LESS, // lower depth values will be written to depth image
+		.depthCompareOp = VK_COMPARE_OP_LESS,
 		.depthBoundsTestEnable = VK_FALSE,
 		.stencilTestEnable = VK_FALSE
 	};
@@ -606,7 +613,7 @@ void Renderer::createGraphicsPipeline()
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
 		.colorAttachmentCount = 1,
 		.pColorAttachmentFormats = &m_swapchain.GetInfo().surfaceFormat.format,
-		.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT_S8_UINT, // TODO: query swapchain
+		.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT, // TODO: query swapchain
 	};
 
 	VkGraphicsPipelineCreateInfo pipelineInfo
@@ -629,6 +636,168 @@ void Renderer::createGraphicsPipeline()
 	};
 
 	VK_CHECK(vkCreateGraphicsPipelines(m_device->vk(), VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &m_graphicsPipeline),
+		"Failed to create graphics pipeline");
+
+	// destroy shader modules
+	vkDestroyShaderModule(m_device->vk(), vertexModule, nullptr);
+	vkDestroyShaderModule(m_device->vk(), fragmentModule, nullptr);
+}
+
+void Renderer::createSkyPipeline()
+{
+	// SHADER MODULES
+// create shader modules (objects wrapping glsl, hlsl, slang code to be converted to spv representation)
+	enum ShaderStages
+	{
+		VERTEX,
+		FRAGMENT
+	};
+	auto vertexModule = createShaderModule("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/sky_vert.spv");
+	auto fragmentModule = createShaderModule("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/sky_frag.spv");
+
+	// SHADER STAGE SETUP
+	// declares shader stage information (entry points, stages)
+	const char* entryPoint{ "main" };
+	std::array<VkPipelineShaderStageCreateInfo, 2> shaderStageCreateInfos
+	{ {
+		{
+			.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+			.stage = VK_SHADER_STAGE_VERTEX_BIT,
+			.module = vertexModule,
+			.pName = entryPoint
+		},
+		{
+			.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+			.stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+			.module = fragmentModule,
+			.pName = entryPoint
+		},
+	} };
+
+	// DYNAMIC STATE
+	// determines dynamic states (states not baked into pipeline but set at command buffer record time)
+	std::array<VkDynamicState, 2> dynamicStates =
+	{
+		VK_DYNAMIC_STATE_VIEWPORT, // we want framebuffer to be able to be resized
+		VK_DYNAMIC_STATE_SCISSOR
+	};
+
+	VkPipelineDynamicStateCreateInfo dynamicState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+		.dynamicStateCount = static_cast<uint32_t>(dynamicStates.size()),
+		.pDynamicStates = dynamicStates.data()
+	};
+
+	// VERTEX INPUT STATE (NULLIFIED)
+	VkPipelineVertexInputStateCreateInfo vertexInputState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+		.vertexBindingDescriptionCount = 0,
+		.vertexAttributeDescriptionCount = 0
+	};
+
+	// COLOR BLEND STATE
+	// determines color blend operations for render outputs
+	VkPipelineColorBlendAttachmentState colorBlendAttachment // describes single color output
+	{
+		.blendEnable = VK_FALSE,
+		.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+			VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT
+	};
+
+	VkPipelineColorBlendStateCreateInfo colorBlendState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+		.logicOpEnable = VK_FALSE, // blend disabled (fragment output replaces existing pixel)
+		.attachmentCount = 1,
+		.pAttachments = &colorBlendAttachment
+	};
+
+	// DEPTH STENCIL STATE
+	// determines depth and stencil writing operations
+	VkPipelineDepthStencilStateCreateInfo depthStencilState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+		.depthTestEnable = VK_TRUE,
+		.depthWriteEnable = VK_FALSE, // sky never writes depth
+		.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL, // passes only at depth 1.0 (nothing drawn there)
+		.depthBoundsTestEnable = VK_FALSE,
+		.stencilTestEnable = VK_FALSE
+	};
+
+	// MULTISAMPLE STATE
+	// determines antialiasing settings
+	VkPipelineMultisampleStateCreateInfo multisampleState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+		.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT,
+		.sampleShadingEnable = VK_FALSE
+	};
+
+	// RASTERIZATION STATE
+	// determines fixed function rasterization settings
+	VkPipelineRasterizationStateCreateInfo rasterizationState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+		.depthClampEnable = VK_FALSE, // controls whether to clamp fragmetn's depth values
+		.rasterizerDiscardEnable = VK_FALSE, // controls whether primitives are discard immediately before rasterization stage
+		.polygonMode = VK_POLYGON_MODE_FILL,
+		.cullMode = VK_CULL_MODE_NONE, // controls triangle facing direction for primitve culling
+		.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE, // controls which direction determines front orientation
+		.depthBiasEnable = VK_FALSE, // controls whether to bias fragment depth values
+		.lineWidth = 1.0f
+	};
+
+	// VIEWPORT STATE
+	// viewport determines region of frambebuffer to render into
+	// scissor determines region to actually write pixels into
+	VkPipelineViewportStateCreateInfo viewportState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+		.viewportCount = 1,
+		.scissorCount = 1,
+		// pViewports and pScissors omitted for dynamic state
+	};
+
+	// INPUT ASSEMBLY STATE
+
+	// input assembly state (how to interpret vertex stream as primitives)
+	VkPipelineInputAssemblyStateCreateInfo inputAssemblyState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+		.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, // each separate pair of 3 vertices is a triangle
+	};
+
+	// can just specify rendering attachment format during pipeline creation rather than renderpasses with dynamic rendering
+	VkPipelineRenderingCreateInfo renderingAttachmentInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+		.colorAttachmentCount = 1,
+		.pColorAttachmentFormats = &m_swapchain.GetInfo().surfaceFormat.format,
+		.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT, // TODO: query swapchain
+	};
+
+	VkGraphicsPipelineCreateInfo pipelineInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+		.pNext = &renderingAttachmentInfo, // dynamic rendering
+		.stageCount = static_cast<uint32_t>(shaderStageCreateInfos.size()),
+		.pStages = shaderStageCreateInfos.data(),
+		.pVertexInputState = &vertexInputState,
+		.pInputAssemblyState = &inputAssemblyState,
+		.pViewportState = &viewportState,
+		.pRasterizationState = &rasterizationState,
+		.pMultisampleState = &multisampleState,
+		.pDepthStencilState = &depthStencilState,
+		.pColorBlendState = &colorBlendState,
+		.pDynamicState = &dynamicState, // set dynamic viewport and scissor settings
+		.layout = m_graphicsPipelineLayout,
+		.renderPass = VK_NULL_HANDLE, // must be set to null for dynamic rendering
+		.subpass = 0
+	};
+
+	VK_CHECK(vkCreateGraphicsPipelines(m_device->vk(), VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &m_skyPipeline),
 		"Failed to create graphics pipeline");
 
 	// destroy shader modules
@@ -709,7 +878,8 @@ void Renderer::createRenderingObjects()
 		.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT,
 		.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT,
 		.mipLodBias = 0.0f,
-		.anisotropyEnable = VK_FALSE, // TODO: query max anisotropy
+		.anisotropyEnable = VK_TRUE, // TODO: query max anisotropy
+		.maxAnisotropy = 16.0f,
 		.compareEnable = VK_FALSE,
 		.compareOp = VK_COMPARE_OP_ALWAYS,
 		.minLod = 0.0f,
@@ -722,7 +892,7 @@ void Renderer::createRenderingObjects()
 
 	// create depth image render attacheent
 	const VkExtent2D extent = m_swapchain.GetInfo().extent;
-	const VkFormat depthFormat = VK_FORMAT_D32_SFLOAT_S8_UINT; // TODO: query instead of hardcoding
+	const VkFormat depthFormat = VK_FORMAT_D32_SFLOAT; // TODO: query instead of hardcoding
 	ImageDesc depthImageDesc
 	{
 		.size = static_cast<VkDeviceSize>(extent.width) * static_cast<VkDeviceSize>(extent.height) * sizeof(float),
@@ -819,8 +989,6 @@ namespace
 		return true;
 	}
 }
-
-static constexpr float kDrawDistance = 1500.0f;
 
 void Renderer::Cull(const std::vector<GPUInstance>& instances)
 {
@@ -1060,6 +1228,10 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, const std::vec
 		vkCmdBindIndexBuffer(cmd, b->indexBuffer.vk(), 0, VK_INDEX_TYPE_UINT32);
 		vkCmdDrawIndexed(cmd, m->indexCount, i - first, 0, 0, first); // gl_InstanceIndex = first + n
 	}
+
+	// sky pass
+	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_skyPipeline);
+	vkCmdDraw(cmd, 3, 1, 0, 0);
 
 	// end rendering commands
 	vkCmdEndRendering(cmd);

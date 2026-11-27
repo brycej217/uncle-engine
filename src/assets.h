@@ -26,6 +26,8 @@ public:
 	Handle<Model> Register(const std::string& key, const ImportedModel& model);
 	const Model* Get(Handle<Model> handle) const;
 	
+	Handle<GPUTexture> LoadEnvironment(const std::string& path);
+
 	// typed access into pool tables
 	template <typename T>
 	const T* Get(Handle<T> handle) const
@@ -48,6 +50,7 @@ public:
 
 	// culling setter
 	void SetMeshBounds(Handle<GPUMesh> mesh, const glm::vec3& center, float radius);
+	uint32_t EnvironmentMapMipLevels() { return m_envMipLevels; }
 
 private:
 	const Device* m_device;
@@ -55,6 +58,10 @@ private:
 	GLTFImporter m_importer;
 	std::vector<Model> m_models;
 	std::unordered_map<std::string, Handle<Model>> m_modelMap;
+
+	// environment mapping
+	uint32_t m_envMipLevels;
+	Handle<GPUTexture> m_environment;
 
 	Buffer m_meshBuffer;
 	Buffer m_materialBuffer;

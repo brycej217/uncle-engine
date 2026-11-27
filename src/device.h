@@ -33,7 +33,8 @@ public:
 	void resizeBuffer(Buffer& buffer, const VkDeviceSize addedSize, const void* data) const;
 	Image createImage(const ImageDesc& desc) const;
 	Image createImage(const ImageDesc& desc, const void* data) const;
-	void transitionImageLayout(VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout, VkImageAspectFlags aspectMask) const;
+	void transitionImageLayout(VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout,
+		VkImageAspectFlags aspectMask, uint32_t baseMipLevel = 0, uint32_t levelCount = VK_REMAINING_MIP_LEVELS) const;
 
 private:
 	const Instance* m_instance = nullptr; // borrowed instance handle
@@ -48,9 +49,14 @@ private:
 
 	VmaAllocator m_allocator;
 	VkCommandPool m_transferPool;
+	VkCommandPool m_uploadPool;
 
 	void selectPhysicalDevice();
 	void createLogicalDevice();
 	void createAllocator();
 	void createTransferCommandPool();
+	void createUploadCommandPool();
+
+	Image allocateImage(const ImageDesc& desc) const;
+	void  generateMipmaps(VkCommandBuffer cmd, VkImage image, const ImageDesc& desc) const;
 };

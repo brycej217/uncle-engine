@@ -8,6 +8,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <tiny_gltf.h>
 #include <stb_image.h>
+#include <glm/gtc/packing.hpp>
 #include "structs.h"
 
 /*
@@ -107,5 +108,23 @@ inline ImportedTexture LoadTexture(const char* path, TextureType type)
     tex.pixels.assign(data, data + size_t(w) * h * 4);
     stbi_image_free(data);
 
+    return tex;
+}
+
+inline ImportedTexture LoadHDR(const std::string& path)
+{
+    int w, h, c;
+    float* data = stbi_loadf(path.c_str(), &w, &h, &c, 4); // linear float RGBA
+    if (!data) throw std::runtime_error("Failed to load HDR: " + path);
+
+    ImportedTexture tex{};
+    tex.type = TextureType::HDR;
+    tex.texWidth = static_cast<uint32_t>(w);
+    tex.texHeight = static_cast<uint32_t>(h);
+    tex.pixels.resize(size_t(w) * h * 4 * sizeof(uint16_t));
+
+    uint16_t* dst = reinterpret_cast<uint16_t*>(tex.pixels.data());
+    for (size_t i = 0; i < size_t(w) * h * 4; ++i) dst[i] = glm::packHalf1x16(data[i]);
+    stbi_image_free(data);
     return tex;
 }

@@ -34,8 +34,12 @@ struct FrameUniforms
 	glm::mat4 proj;
 	glm::vec3 cameraPos;
 	float time;
+	uint32_t envTexture; // bindless texture slot
+	float envMaxLod; // miplevels - 1
+	float envIntensity = 1.0f;
+	float exposure = 1.0f;
 };
-static_assert(sizeof(FrameUniforms) == 144);
+static_assert(sizeof(FrameUniforms) == 160);
 
 // Draw item (contains all information a renderer needs to render an object)
 struct DrawItem
@@ -183,7 +187,8 @@ enum class TextureType
 {
 	DIFFUSE,
 	NORMAL,
-	ROUGHNESS
+	ROUGHNESS,
+	HDR
 };
 
 struct TextureData

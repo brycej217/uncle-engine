@@ -14,6 +14,7 @@ void Device::Init(const Instance* instance)
 	createLogicalDevice();
 	createAllocator();
 	createTransferCommandPool();
+	createUploadCommandPool();
 }
 
 /*
@@ -262,6 +263,107 @@ void Device::createTransferCommandPool()
 	vkCreateCommandPool(m_device, &commandPoolCreateInfo, nullptr, &m_transferPool);
 }
 
+// create transient command pool out of graphics queue
+void Device::createUploadCommandPool()
+{
+	VkCommandPoolCreateInfo commandPoolCreateInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+		.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT,
+		.queueFamilyIndex = m_physicalDeviceInfo.queueFamilyIndices.graphics.value()
+	};
+	VK_CHECK(vkCreateCommandPool(m_device, &commandPoolCreateInfo, nullptr, &m_uploadPool),
+		"Failed to create upload command pool");
+}
+
+// creates image and view
+Image Device::allocateImage(const ImageDesc& desc) const
+{
+	// map desc to vk struct
+	VkImageCreateInfo imageCreateInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+		.imageType = VK_IMAGE_TYPE_2D,
+		.format = desc.format,
+		.extent = { desc.width, desc.height, 1 },
+		.mipLevels = desc.mipLevels,
+		.arrayLayers = 1,
+		.samples = VK_SAMPLE_COUNT_1_BIT,
+		.tiling = VK_IMAGE_TILING_OPTIMAL,
+		.usage = desc.usage,
+		.sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+		.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED
+	};
+
+	VmaAllocationCreateInfo allocCreateInfo{ .flags = desc.allocFlags, .usage = VMA_MEMORY_USAGE_AUTO };
+
+	// vma create image
+	VkImage handle = VK_NULL_HANDLE;
+	VmaAllocation allocation = nullptr;
+	VmaAllocationInfo allocationInfo{};
+	VK_CHECK(vmaCreateImage(m_allocator, &imageCreateInfo, &allocCreateInfo, &handle, &allocation, &allocationInfo),
+		"Failed to create image");
+
+	// create view
+	VkImageViewCreateInfo viewCreateInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+		.image = handle,
+		.viewType = VK_IMAGE_VIEW_TYPE_2D,
+		.format = desc.format,
+		.subresourceRange =
+		{
+			.aspectMask = desc.aspect,
+			.baseMipLevel = 0,
+			.levelCount = desc.mipLevels, // mip chain
+			.baseArrayLayer = 0,
+			.layerCount = 1
+		}
+	};
+
+	VkImageView viewHandle;
+	VK_CHECK(vkCreateImageView(m_device, &viewCreateInfo, nullptr, &viewHandle), "Failed to create image view");
+
+	// link up image struct info and return
+	return Image(this, m_allocator, handle, viewHandle, allocation, desc, nullptr);
+}
+
+void Device::generateMipmaps(VkCommandBuffer cmd, VkImage image, const ImageDesc& desc) const
+{
+	int32_t width = static_cast<int32_t>(desc.width);
+	int32_t height = static_cast<int32_t>(desc.height);
+
+	for (uint32_t level = 1; level < desc.mipLevels; ++level)
+	{
+		// make previous level readable as the blit source
+		transitionImageLayout(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+			VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 1);
+
+		// divide by 2 to get next mip level width
+		const int32_t nextWidth = std::max(width / 2, 1);
+		const int32_t nextHeight = std::max(height / 2, 1);
+
+		VkImageBlit blit
+		{
+			.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 0, 1 },
+			.srcOffsets = { { 0, 0, 0 }, { width, height, 1 } },
+			.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1 },
+			.dstOffsets = { { 0, 0, 0 }, { nextWidth, nextHeight, 1 } },
+		};
+		vkCmdBlitImage(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+			image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+
+		width = nextWidth;
+		height = nextHeight;
+	}
+
+	// levels 0..N-2 are now TRANSFER_SRC, the last level is still TRANSFER_DST
+	transitionImageLayout(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, desc.layout,
+		VK_IMAGE_ASPECT_COLOR_BIT, 0, desc.mipLevels - 1);
+	transitionImageLayout(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, desc.layout,
+		VK_IMAGE_ASPECT_COLOR_BIT, desc.mipLevels - 1, 1);
+}
+
 /*
 * Queries and sets surface information for the surface and device
 */
@@ -293,7 +395,7 @@ VkCommandBuffer Device::createCommandBuffer(bool begin) const
 	VkCommandBufferAllocateInfo commandBufferAllocateInfo
 	{
 		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-		.commandPool = m_transferPool, // allocate from transfer command pool memory
+		.commandPool = m_uploadPool,
 		.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, // will be directly submitted to queue
 		.commandBufferCount = 1
 	};
@@ -323,9 +425,9 @@ void Device::endCommandBuffer(VkCommandBuffer commandBuffer) const
 		.commandBufferCount = 1,
 		.pCommandBuffers = &commandBuffer
 	};
-	vkQueueSubmit(m_transferQueue, 1, &submitInfo, VK_NULL_HANDLE);
-	vkQueueWaitIdle(m_transferQueue); // block until done
-	vkFreeCommandBuffers(m_device, m_transferPool, 1, &commandBuffer); // free command buffer after usage (one-shot)
+	vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
+	vkQueueWaitIdle(m_graphicsQueue); // block until done
+	vkFreeCommandBuffers(m_device, m_uploadPool, 1, &commandBuffer); // free command buffer after usage (one-shot)
 }
 
 /*
@@ -446,124 +548,79 @@ void Device::resizeBuffer(Buffer& buffer, const VkDeviceSize addedSize, const vo
 
 Image Device::createImage(const ImageDesc& desc) const
 {
-	VkImageCreateInfo imageCreateInfo
-	{
-		.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-		.imageType = VK_IMAGE_TYPE_2D,
-		.format = desc.format,
-		.extent =
-			{
-				.width = desc.width,
-				.height = desc.height,
-				.depth = 1
-			},
-		.mipLevels = 1,
-		.arrayLayers = 1,
-		.samples = VK_SAMPLE_COUNT_1_BIT,
-		.tiling = VK_IMAGE_TILING_OPTIMAL,
-		.usage = desc.usage,
-		.sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-		.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED // images must be in image layout undefined at creation
-	};
+	// create raw image
+	Image image = allocateImage(desc);
 
-	VmaAllocationCreateInfo allocCreateInfo
-	{
-		.flags = desc.allocFlags,
-		.usage = VMA_MEMORY_USAGE_AUTO,
-	};
+	// transition from undefined to specified layout (all images start off undefined)
+	VkCommandBuffer cmd = createCommandBuffer();
+	transitionImageLayout(cmd, image.vk(), VK_IMAGE_LAYOUT_UNDEFINED, desc.layout, desc.aspect);
+	endCommandBuffer(cmd);
 
-	VkImage handle = VK_NULL_HANDLE;
-	VmaAllocation allocation = nullptr;
-	VmaAllocationInfo allocationInfo{};
-	VK_CHECK(vmaCreateImage(m_allocator, &imageCreateInfo, &allocCreateInfo, &handle, &allocation, &allocationInfo), 
-		"Failed to create image");
-
-	VkImageViewCreateInfo viewCreateInfo
-	{
-		.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-		.image = handle,
-		.viewType = VK_IMAGE_VIEW_TYPE_2D,
-		.format = desc.format,
-		.subresourceRange =
-		{
-			.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-			.baseMipLevel = 0,
-			.levelCount = 1,
-			.baseArrayLayer = 0,
-			.layerCount = 1
-		}
-	};
-	VkImageView viewHandle;
-	VK_CHECK(vkCreateImageView(m_device, &viewCreateInfo, nullptr, &viewHandle), 
-		"Failed to create image view");
-
-	// transition image layout afterwards
-	VkCommandBuffer commandBuffer = createCommandBuffer();
-	transitionImageLayout(commandBuffer, handle, VK_IMAGE_LAYOUT_UNDEFINED, desc.layout, desc.aspect);
-	endCommandBuffer(commandBuffer); // submit command buffer
-
-	return Image(this, m_allocator, handle, viewHandle, allocation, desc, nullptr);
+	return image;
 }
 
 Image Device::createImage(const ImageDesc& desc, const void* data) const
 {
-	if (!data) return Image{};
+	if (!data) return createImage(desc);
 
-	// create staging buffer
-	BufferDesc stagingBufferDesc // staging buffer must have exposed handle and be host writable
+	BufferDesc stagingBufferDesc
 	{
 		.size = desc.size,
 		.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-		.allocFlags = VMA_ALLOCATION_CREATE_MAPPED_BIT |
-			VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT
+		.allocFlags = VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT
 	};
 	Buffer stagingBuffer = createBuffer(stagingBufferDesc);
-
-	// copy data into staging buffer
 	stagingBuffer.write(data, desc.size);
 
-	// create destination image
-	ImageDesc dstDesc = desc;
-	dstDesc.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-	dstDesc.layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-	Image dstImage = createImage(dstDesc);
+	// mip generation blits with linear filtering (format must support it before continuing)
+	if (desc.mipLevels > 1)
+	{
+		VkFormatProperties props{};
+		vkGetPhysicalDeviceFormatProperties(m_gpu, desc.format, &props);
+		if (!(props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT))
+			throw std::runtime_error("Image format does not support linear blits for mip generation");
+	}
 
-	// record and submit copy command
-	VkCommandBuffer commandBuffer = createCommandBuffer();
+	// image desc gains transfer dst and transfer src
+	ImageDesc allocDesc = desc;
+	allocDesc.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+	if (desc.mipLevels > 1) allocDesc.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+	Image image = allocateImage(allocDesc);
 
-	// transition image layout?
+	// transition to transfer dst optimal
+	VkCommandBuffer cmd = createCommandBuffer();
+	transitionImageLayout(cmd, image.vk(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, desc.aspect);
 
+	// copy staging buffer to image
 	VkBufferImageCopy region
 	{
 		.bufferOffset = 0,
 		.bufferRowLength = 0,
 		.bufferImageHeight = 0,
-		.imageSubresource = 
-		{
-			.aspectMask = desc.aspect,
-			.mipLevel = 0,
-			.baseArrayLayer = 0,
-			.layerCount = 1,
-		},
+		.imageSubresource = { desc.aspect, 0, 0, 1 }, // mip 0 only
 		.imageOffset = { 0, 0, 0 },
 		.imageExtent = { desc.width, desc.height, 1 },
 	};
+	vkCmdCopyBufferToImage(cmd, stagingBuffer.vk(), image.vk(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
-	vkCmdCopyBufferToImage(commandBuffer, stagingBuffer.vk(), dstImage.vk(), 
-		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+	if (desc.mipLevels > 1)
+	{
+		generateMipmaps(cmd, image.vk(), desc);
+	}
+	else // if finished with mip chain transition back to initial layout
+	{
+		transitionImageLayout(cmd, image.vk(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, desc.layout, desc.aspect);
+	}
 
-	// transfer back to layout
-	transitionImageLayout(commandBuffer, dstImage.vk(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, desc.layout, desc.aspect);
-
-	endCommandBuffer(commandBuffer); // submit command buffer
-
-	return dstImage;
+	endCommandBuffer(cmd);
+	return image;
 }
 
 /*
 * Transitions image layout (does not take Image wrapper class so it can be used with swapchain images)
 */
-void Device::transitionImageLayout(VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout, VkImageAspectFlags aspectMask) const
+void Device::transitionImageLayout(VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout,
+	VkImageAspectFlags aspectMask, uint32_t baseMipLevel, uint32_t levelCount) const
 {
 	// set stages to 0 and figure out what kind of stages and access are required depending on layouts
 	VkPipelineStageFlags2 srcStage, dstStage = 0;
@@ -588,6 +645,7 @@ void Device::transitionImageLayout(VkCommandBuffer cmd, VkImage image, VkImageLa
 			srcAccess = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT; // color output writes should be flushed to cache
 			break;
 		case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+		case VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL:
 			srcStage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT; // barrier should wait until shader read operations have completed
 			srcAccess = VK_ACCESS_2_SHADER_READ_BIT; // shader reads shouldn't produce dirty caches to flush either
 			break;
@@ -608,6 +666,7 @@ void Device::transitionImageLayout(VkCommandBuffer cmd, VkImage image, VkImageLa
 			dstAccess = VK_ACCESS_2_TRANSFER_READ_BIT; // ensure that transfer read operations have completed
 			break;
 		case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+		case VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL:
 			dstStage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT; // wait until barrier before performing shader read operations
 			dstAccess = VK_ACCESS_2_SHADER_READ_BIT; // ensure that read cache is flushed before reading
 			break;
@@ -641,7 +700,7 @@ void Device::transitionImageLayout(VkCommandBuffer cmd, VkImage image, VkImageLa
 		.oldLayout = oldLayout,
 		.newLayout = newLayout,
 		.image = image,
-		.subresourceRange = { aspectMask, 0, 1, 0, 1 },
+		.subresourceRange = { aspectMask, baseMipLevel, levelCount, 0, 1 },
 	};
 	VkDependencyInfo dependencyInfo =
 	{
