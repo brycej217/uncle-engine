@@ -45,6 +45,7 @@ void Renderer::Init(GLFWwindow* const window, const Instance* instance, const De
 	m_swapchain.Init(window, m_instance, m_device);
 	createPipelineLayout();
 	createGraphicsPipeline();
+	createShadowPipeline();
 	createSkyPipeline();
 	createComputePipelines();
 	createRenderingObjects();
@@ -63,6 +64,39 @@ void Renderer::Update(Camera* camera, float deltaTime)
 	m_uniforms.proj = camera->GetProjectionMatrix(aspectRatio, 0.1f, 10000.0f);
 	m_uniforms.cameraPos = camera->GetPosition();
 	m_uniforms.time = m_currentFrame; // TODO fix
+
+	const glm::mat4 invView = glm::inverse(m_uniforms.view);
+	const glm::vec3 camPos = glm::vec3(invView[3]);
+	const glm::vec3 forward = -glm::normalize(glm::vec3(invView[2]));
+
+	// field of view from the projection: works whatever depth/Y convention it uses
+	const float tanV = 1.0f / std::abs(m_uniforms.proj[1][1]);
+	const float tanH = 1.0f / std::abs(m_uniforms.proj[0][0]);
+	const float k2 = tanH * tanH + tanV * tanV;
+	const float n = 0.1f, f = kShadowDistance;
+
+	// distance along forward where near and far corners are equally far (smallest sphere)
+	const float z = std::min(0.5f * (f + n) * (1.0f + k2), f);
+	m_shadowRadius = std::ceil(std::sqrt((f - z) * (f - z) + f * f * k2)); // constant across frames
+	const glm::vec3 center = camPos + forward * z;
+
+	const glm::vec3 sunDir = glm::normalize(m_uniforms.sunDir);
+	const glm::vec3 up = std::abs(sunDir.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
+	m_lightView = glm::lookAt(glm::vec3(0.0f), sunDir, up);
+
+	glm::vec3 c = glm::vec3(m_lightView * glm::vec4(center, 1.0f));
+	const float texelWorld = (2.0f * m_shadowRadius) / kShadowMapSize;
+	c.x = std::floor(c.x / texelWorld) * texelWorld;
+	c.y = std::floor(c.y / texelWorld) * texelWorld;
+	m_shadowCenter = glm::vec2(c);
+
+	const glm::mat4 lightProj = glm::orthoRH_ZO(
+		c.x - m_shadowRadius, c.x + m_shadowRadius,
+		c.y - m_shadowRadius, c.y + m_shadowRadius,
+		-c.z - kShadowDepth, -c.z + kShadowDepth);
+
+	m_uniforms.lightViewProj = lightProj * m_lightView;
+	m_uniforms.shadowTexelSize = 1.0f / kShadowMapSize;
 }
 
 /*
@@ -71,16 +105,19 @@ void Renderer::Update(Camera* camera, float deltaTime)
 void Renderer::createPipelineLayout()
 {
 	// create descriptor set layout (describes shape of descriptor set (type of bindings, num descriptors at each binding, stage flags))
-	std::array<VkDescriptorSetLayoutBinding, 1> bindlessSetLayoutBindings
+	std::array<VkDescriptorSetLayoutBinding, 2> bindlessSetLayoutBindings
 	{ {
 		{.binding = TEXTURES, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, // binding 1 of descriptor set will be an array containing all textures
 		.descriptorCount = kMaxResources, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT},
+		{.binding = SHADOW_MAP, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+		.descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT },
 	} };
 
 	// create flags for each binding (each binding can be partially bound/updated after bind)
-	std::array<VkDescriptorBindingFlags, 1> bindlessSetLayoutFlags
+	std::array<VkDescriptorBindingFlags, 2> bindlessSetLayoutFlags
 	{ {
-			{VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT},
+		VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+		0,
 	} };
 	VkDescriptorSetLayoutBindingFlagsCreateInfo bindingFlags
 	{
@@ -104,8 +141,8 @@ void Renderer::createPipelineLayout()
 	// create descriptor pool (allocates chunk of GPU memory which can then be suballocated to descriptor sets)
 	std::array<VkDescriptorPoolSize, 1> descriptorPoolSizes
 	{ {
-		{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxResources * kFrames}, // textures array
-	} };
+		{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, (kMaxResources + 1) * kFrames}, // textures array + shadow map 
+	} }; 
 
 	VkDescriptorPoolCreateInfo descriptorPoolCreateInfo
 	{
@@ -197,8 +234,25 @@ void Renderer::CreateDescriptorSets(const std::vector<GPUTexture>& textures)
 			.pImageInfo = imageInfos.data()
 		};
 
+		// shadow map write
+		VkDescriptorImageInfo shadowInfo
+		{
+			.sampler = m_shadowSampler,
+			.imageView = m_shadowMap.view(),
+			.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+		};
+		VkWriteDescriptorSet shadowWrite
+		{
+			.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+			.dstSet = descriptorSet,
+			.dstBinding = SHADOW_MAP,
+			.descriptorCount = 1,
+			.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+			.pImageInfo = &shadowInfo,
+		};
+
 		// write all descriptors
-		std::array<VkWriteDescriptorSet, 1> descriptorWrites = { textureWrite };
+		std::array<VkWriteDescriptorSet, 2> descriptorWrites = { textureWrite, shadowWrite };
 		vkUpdateDescriptorSets(m_device->vk(), descriptorWrites.size(), descriptorWrites.data(), 0, nullptr);
 	}
 }
@@ -215,8 +269,10 @@ void Renderer::CreateInstanceBuffers(uint32_t maxInstances)
 	for (auto& frame : m_frames)
 	{
 		frame.instanceBuffer = m_device->createBuffer(desc);
+		frame.shadowInstanceBuffer = m_device->createBuffer(desc);
 	}
 	m_visible.reserve(maxInstances);
+	m_shadowCasters.reserve(maxInstances);
 }
 
 void Renderer::GenerateTerrain(Handle<GPUMesh> terrainMesh)
@@ -805,6 +861,161 @@ void Renderer::createSkyPipeline()
 	vkDestroyShaderModule(m_device->vk(), fragmentModule, nullptr);
 }
 
+void Renderer::createShadowPipeline()
+{
+	// SHADER MODULES
+// create shader modules (objects wrapping glsl, hlsl, slang code to be converted to spv representation)
+	enum ShaderStages
+	{
+		VERTEX,
+	};
+	auto vertexModule = createShaderModule("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/shadow.spv");
+
+	// SHADER STAGE SETUP
+	// declares shader stage information (entry points, stages)
+	const char* entryPoint{ "main" };
+	std::array<VkPipelineShaderStageCreateInfo, 1> shaderStageCreateInfos
+	{ {
+		{
+			.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+			.stage = VK_SHADER_STAGE_VERTEX_BIT,
+			.module = vertexModule,
+			.pName = entryPoint
+		},
+	} };
+
+	// DYNAMIC STATE
+	// determines dynamic states (states not baked into pipeline but set at command buffer record time)
+	std::array<VkDynamicState, 2> dynamicStates =
+	{
+		VK_DYNAMIC_STATE_VIEWPORT, // we want framebuffer to be able to be resized
+		VK_DYNAMIC_STATE_SCISSOR
+	};
+
+	VkPipelineDynamicStateCreateInfo dynamicState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+		.dynamicStateCount = static_cast<uint32_t>(dynamicStates.size()),
+		.pDynamicStates = dynamicStates.data()
+	};
+
+	// VERTEX INPUT STATE (NULLIFIED)
+	VkPipelineVertexInputStateCreateInfo vertexInputState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+		.vertexBindingDescriptionCount = 0,
+		.vertexAttributeDescriptionCount = 0
+	};
+
+	// COLOR BLEND STATE
+	// determines color blend operations for render outputs
+	VkPipelineColorBlendAttachmentState colorBlendAttachment // describes single color output
+	{
+		.blendEnable = VK_FALSE,
+		.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+			VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT
+	};
+
+	VkPipelineColorBlendStateCreateInfo colorBlendState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+		.logicOpEnable = VK_FALSE, // blend disabled (fragment output replaces existing pixel)
+		.attachmentCount = 0,
+		.pAttachments = &colorBlendAttachment
+	};
+
+	// DEPTH STENCIL STATE
+	// determines depth and stencil writing operations
+	VkPipelineDepthStencilStateCreateInfo depthStencilState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+		.depthTestEnable = VK_TRUE,
+		.depthWriteEnable = VK_TRUE,
+		.depthCompareOp = VK_COMPARE_OP_LESS,
+		.depthBoundsTestEnable = VK_FALSE,
+		.stencilTestEnable = VK_FALSE
+	};
+
+	// MULTISAMPLE STATE
+	// determines antialiasing settings
+	VkPipelineMultisampleStateCreateInfo multisampleState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+		.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT,
+		.sampleShadingEnable = VK_FALSE
+	};
+
+	// RASTERIZATION STATE
+	// determines fixed function rasterization settings
+	VkPipelineRasterizationStateCreateInfo rasterizationState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+		.depthClampEnable = VK_TRUE, // controls whether to clamp fragmetn's depth values
+		.rasterizerDiscardEnable = VK_FALSE, // controls whether primitives are discard immediately before rasterization stage
+		.polygonMode = VK_POLYGON_MODE_FILL,
+		.cullMode = VK_CULL_MODE_BACK_BIT, // controls triangle facing direction for primitve culling
+		.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE, // controls which direction determines front orientation
+		.depthBiasEnable = VK_TRUE, // controls whether to bias fragment depth values
+		.depthBiasConstantFactor = 1.25f,
+		.depthBiasSlopeFactor = 1.75f,
+		.lineWidth = 1.0f
+	};
+
+	// VIEWPORT STATE
+	// viewport determines region of frambebuffer to render into
+	// scissor determines region to actually write pixels into
+	VkPipelineViewportStateCreateInfo viewportState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+		.viewportCount = 1,
+		.scissorCount = 1,
+		// pViewports and pScissors omitted for dynamic state
+	};
+
+	// INPUT ASSEMBLY STATE
+
+	// input assembly state (how to interpret vertex stream as primitives)
+	VkPipelineInputAssemblyStateCreateInfo inputAssemblyState
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+		.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, // each separate pair of 3 vertices is a triangle
+	};
+
+	// can just specify rendering attachment format during pipeline creation rather than renderpasses with dynamic rendering
+	VkPipelineRenderingCreateInfo renderingAttachmentInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+		.colorAttachmentCount = 0,
+		.pColorAttachmentFormats = &m_swapchain.GetInfo().surfaceFormat.format,
+		.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT, // TODO: query swapchain
+	};
+
+	VkGraphicsPipelineCreateInfo pipelineInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+		.pNext = &renderingAttachmentInfo, // dynamic rendering
+		.stageCount = static_cast<uint32_t>(shaderStageCreateInfos.size()),
+		.pStages = shaderStageCreateInfos.data(),
+		.pVertexInputState = &vertexInputState,
+		.pInputAssemblyState = &inputAssemblyState,
+		.pViewportState = &viewportState,
+		.pRasterizationState = &rasterizationState,
+		.pMultisampleState = &multisampleState,
+		.pDepthStencilState = &depthStencilState,
+		.pColorBlendState = &colorBlendState,
+		.pDynamicState = &dynamicState, // set dynamic viewport and scissor settings
+		.layout = m_graphicsPipelineLayout,
+		.renderPass = VK_NULL_HANDLE, // must be set to null for dynamic rendering
+		.subpass = 0
+	};
+
+	VK_CHECK(vkCreateGraphicsPipelines(m_device->vk(), VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &m_shadowPipeline),
+		"Failed to create graphics pipeline");
+
+	// destroy shader modules
+	vkDestroyShaderModule(m_device->vk(), vertexModule, nullptr);
+}
+
 void Renderer::createComputePipelines()
 {
 	VkPushConstantRange pushConstantRange
@@ -905,6 +1116,37 @@ void Renderer::createRenderingObjects()
 		.height = extent.height
 	};
 	m_depthImage = m_device->createImage(depthImageDesc);
+
+	// create shadow map
+	ImageDesc shadowMapDesc
+	{
+		.size = VkDeviceSize(kShadowMapSize) * kShadowMapSize * sizeof(float),
+		.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+		.allocFlags = 0,
+		.format = VK_FORMAT_D32_SFLOAT,
+		.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+		.aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
+		.width = kShadowMapSize,
+		.height = kShadowMapSize,
+	};
+	m_shadowMap = m_device->createImage(shadowMapDesc);
+
+	VkSamplerCreateInfo shadowSamplerInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+		.magFilter = VK_FILTER_LINEAR,
+		.minFilter = VK_FILTER_LINEAR,
+		.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
+		.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
+		.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
+		.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
+		.compareEnable = VK_TRUE,
+		.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL,
+		.minLod = 0.0f,
+		.maxLod = 0.0f,
+		.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE, // outside the map = lit
+	};
+	VK_CHECK(vkCreateSampler(m_device->vk(), &shadowSamplerInfo, nullptr, &m_shadowSampler), "Failed to create shadow sampler");
 }
 
 /*
@@ -996,6 +1238,7 @@ void Renderer::Cull(const std::vector<GPUInstance>& instances)
 	const glm::vec3 cameraPosition = m_uniforms.cameraPos;
 
 	m_visible.clear();
+	m_shadowCasters.clear();
 	for (const GPUInstance& instance : instances)
 	{
 		const GPUMeshBacking* backing = m_assets->Get(Handle<GPUMeshBacking>{ instance.mesh });
@@ -1017,6 +1260,14 @@ void Renderer::Cull(const std::vector<GPUInstance>& instances)
 		if (glm::length(center - cameraPosition) - radius > kDrawDistance) continue; // distance cull
 		if (!sphereInFrustum(planes, center, radius)) continue; // frustum cull
 		m_visible.push_back(instance);
+
+		// shadow culling (casters must be within camera box when transformed to light space)
+		glm::vec3 ls = glm::vec3(m_lightView * glm::vec4(center, 1.0f));
+		if (std::abs(ls.x - m_shadowCenter.x) <= kShadowRadius + radius &&
+			std::abs(ls.y - m_shadowCenter.y) <= kShadowRadius + radius)
+		{
+			m_shadowCasters.push_back(instance);
+		}
 	}
 }
 
@@ -1044,6 +1295,7 @@ void Renderer::Render(const std::vector<GPUInstance>& instances)
 	// culling
 	Cull(instances);
 	std::memcpy(frame.instanceBuffer.map(), m_visible.data(), m_visible.size() * sizeof(GPUInstance));
+	std::memcpy(frame.shadowInstanceBuffer.map(), m_shadowCasters.data(), m_shadowCasters.size() * sizeof(GPUInstance));
 
 	// copy into frame's uniform buffer
 	// Note: at this point the commands from the this frame slot have finished executing thus we will not be writing to memory in use by GPU
@@ -1109,34 +1361,26 @@ void Renderer::Render(const std::vector<GPUInstance>& instances)
 */
 void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, const std::vector<GPUInstance>& instances)
 {
+	const VkDevice device = m_device->vk();
+	PushConstants pc
+	{
+		.meshes = bufferAddress(device, m_assets->GetMeshBuffer().vk()),
+		.materials = bufferAddress(device, m_assets->GetMaterialBuffer().vk()),
+		.instances = bufferAddress(device, m_frames[m_currentFrame].instanceBuffer.vk()),
+		.frame = bufferAddress(device, m_frames[m_currentFrame].uniformBuffer.vk())
+	};
+
 	// bind pipeline (signals to GPU that it can expect certain inputs so it can prepare/optimize)
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_graphicsPipeline);
 	
-	// set dynamic state (viewport and scissor)
-	VkExtent2D extent = m_swapchain.GetInfo().extent;
-	VkViewport viewport
-	{
-		.x = 0.0f,
-		.y = 0.0f,
-		.width = static_cast<float>(extent.width),
-		.height = static_cast<float>(extent.height),
-		.minDepth = 0.0f,
-		.maxDepth = 1.0f
-	};
-	vkCmdSetViewport(cmd, 0, 1, &viewport);
-
-	VkRect2D scissor // area within viewport to actually write pixels within
-	{
-		.offset = {0, 0},
-		.extent = extent,
-	};
-	vkCmdSetScissor(cmd, 0, 1, &scissor);
-
 	// describe which specific resources will implement the descriptor set layout interface
 	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_graphicsPipelineLayout,
 		0, 1, &m_frames[m_currentFrame].descriptorSet, 0, nullptr);
 
-	// fetch swapchain image 
+	// 1. Shadow Pass
+	shadowPass(cmd, pc);
+
+	// 2. Main Pass
 	VkImage image = m_swapchain.GetImage(imageIndex);
 	VkImageView imageView = m_swapchain.GetImageView(imageIndex);
 
@@ -1146,7 +1390,7 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, const std::vec
 	VkImageMemoryBarrier2 imageBarrier
 	{
 		.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-		.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 
+		.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
 		.srcAccessMask = VK_ACCESS_2_NONE,
 		.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, // color attachment output stage cannot begin until transition has occurred
 		.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, // ensure that rop output writes occur only after image has been transitioned
@@ -1184,6 +1428,7 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, const std::vec
 		.clearValue = {.depthStencil = {.depth = 1.0, .stencil = 0}}
 	};
 
+	VkExtent2D extent = m_swapchain.GetInfo().extent;
 	VkRenderingInfo renderingInfo
 	{
 		.sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
@@ -1195,20 +1440,44 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, const std::vec
 	};
 	vkCmdBeginRendering(cmd, &renderingInfo);
 
-	VkDeviceSize offset = 0;
-	
-	const VkDevice device = m_device->vk();
-	PushConstants pc
+	// set dynamic state (viewport and scissor)
+	VkViewport viewport
 	{
-		.meshes = bufferAddress(device, m_assets->GetMeshBuffer().vk()),
-		.materials = bufferAddress(device, m_assets->GetMaterialBuffer().vk()),
-		.instances = bufferAddress(device, m_frames[m_currentFrame].instanceBuffer.vk()),
-		.frame = bufferAddress(device, m_frames[m_currentFrame].uniformBuffer.vk())
+		.x = 0.0f,
+		.y = 0.0f,
+		.width = static_cast<float>(extent.width),
+		.height = static_cast<float>(extent.height),
+		.minDepth = 0.0f,
+		.maxDepth = 1.0f
+	};
+	VkRect2D scissor // area within viewport to actually write pixels within
+	{
+		.offset = {0, 0},
+		.extent = extent,
 	};
 
-	vkCmdPushConstants(cmd, m_graphicsPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PushConstants), &pc);
+	vkCmdSetViewport(cmd, 0, 1, &viewport);
+	vkCmdSetScissor(cmd, 0, 1, &scissor);
 
-	// batched rendering
+	// bind graphics pipeline and draw batches
+	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_graphicsPipeline);
+	vkCmdPushConstants(cmd, m_graphicsPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+		0, sizeof(PushConstants), &pc);
+	drawBatches(cmd, instances);
+
+	// sky pass
+	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_skyPipeline);
+	vkCmdDraw(cmd, 3, 1, 0, 0);
+
+	// end rendering commands
+	vkCmdEndRendering(cmd);
+
+	// transition image from color attachment optimal to present optimal
+	m_device->transitionImageLayout(cmd, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_ASPECT_COLOR_BIT);
+}
+
+void Renderer::drawBatches(VkCommandBuffer cmd, const std::vector<GPUInstance>& instances)
+{
 	const uint32_t count = static_cast<uint32_t>(instances.size());
 	uint32_t i = 0;
 
@@ -1228,16 +1497,73 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, const std::vec
 		vkCmdBindIndexBuffer(cmd, b->indexBuffer.vk(), 0, VK_INDEX_TYPE_UINT32);
 		vkCmdDrawIndexed(cmd, m->indexCount, i - first, 0, 0, first); // gl_InstanceIndex = first + n
 	}
+}
 
-	// sky pass
-	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_skyPipeline);
-	vkCmdDraw(cmd, 3, 1, 0, 0);
+void Renderer::shadowPass(VkCommandBuffer cmd, PushConstants pc)
+{
+	// wait for fragment shader to sample shadow map then transition to depth attachment
+	VkImageMemoryBarrier2 toDepth
+	{
+		.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+		.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+		.srcAccessMask = VK_ACCESS_2_NONE,
+		.dstStageMask = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+		.dstAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+		.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+		.newLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+		.image = m_shadowMap.vk(),
+		.subresourceRange = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 },
+	};
+	VkDependencyInfo dep
+	{ 
+		.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, 
+		.imageMemoryBarrierCount = 1, 
+		.pImageMemoryBarriers = &toDepth 
+	};
+	vkCmdPipelineBarrier2(cmd, &dep);
 
-	// end rendering commands
+	VkRenderingAttachmentInfo depth
+	{
+		.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+		.imageView = m_shadowMap.view(),
+		.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+		.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+		.storeOp = VK_ATTACHMENT_STORE_OP_STORE, // contents need to be visible by fragment shader
+		.clearValue = {.depthStencil = { 1.0f, 0 } },
+	};
+	VkRenderingInfo info
+	{
+		.sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+		.renderArea = { { 0, 0 }, { kShadowMapSize, kShadowMapSize } },
+		.layerCount = 1,
+		.pDepthAttachment = &depth,
+	};
+	vkCmdBeginRendering(cmd, &info);
+
+	// set dynamic state
+	VkViewport viewport{ 0.0f, 0.0f, float(kShadowMapSize), float(kShadowMapSize), 0.0f, 1.0f };
+	VkRect2D scissor{ { 0, 0 }, { kShadowMapSize, kShadowMapSize } };
+	vkCmdSetViewport(cmd, 0, 1, &viewport);
+	vkCmdSetScissor(cmd, 0, 1, &scissor);
+
+	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_shadowPipeline);
+	pc.instances = bufferAddress(m_device->vk(), m_frames[m_currentFrame].shadowInstanceBuffer.vk()); // attach castable instances
+	vkCmdPushConstants(cmd, m_graphicsPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+		0, sizeof(PushConstants), &pc);
+	drawBatches(cmd, m_shadowCasters);
+
 	vkCmdEndRendering(cmd);
 
-	// transition image from color attachment optimal to present optimal
-	m_device->transitionImageLayout(cmd, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_ASPECT_COLOR_BIT);
+	// depth writes done make depth attachment visible to shader
+	VkImageMemoryBarrier2 toRead = toDepth;
+	toRead.srcStageMask = VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+	toRead.srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+	toRead.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+	toRead.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+	toRead.oldLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+	toRead.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	dep.pImageMemoryBarriers = &toRead;
+	vkCmdPipelineBarrier2(cmd, &dep);
 }
 
 void Renderer::beginCommandBuffer(VkCommandBuffer& cmd)

@@ -59,6 +59,11 @@ layout(buffer_reference, scalar) readonly buffer Frame
     float envMaxLod; // mipLevels - 1 of that texture
     float envIntensity; // scales all environment lighting
     float exposure;
+    mat4  lightViewProj;
+    vec3  sunDir; 
+    float shadowNormalOffset; // world units to push the lookup along the normal
+    vec3  sunColor; // radiance, intensity pre-multiplied
+    float shadowTexelSize; // 1 / shadow map resolution
 };
 
 // graphics-only bindings
@@ -73,6 +78,7 @@ layout(push_constant, scalar) uniform PushConstants
 } pc;
 
 layout(set = 0, binding = 0) uniform sampler2D textures[];
+layout(set = 0, binding = 1) uniform sampler2DShadow shadowMap;
 
 const float ENV_PI = 3.14159265359;
 

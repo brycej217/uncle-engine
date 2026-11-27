@@ -20,6 +20,7 @@ struct Frame
 	Buffer uniformBuffer;
 	VkDescriptorSet descriptorSet;
 	Buffer instanceBuffer;
+	Buffer shadowInstanceBuffer;
 };
 
 struct PushConstants
@@ -33,7 +34,8 @@ static_assert(sizeof(PushConstants) == 32);
 
 enum Binding
 {
-	TEXTURES
+	TEXTURES,
+	SHADOW_MAP
 };
 
 /*
@@ -67,6 +69,7 @@ private:
 	VkPipelineLayout m_graphicsPipelineLayout;
 	VkPipeline m_graphicsPipeline;
 	VkPipeline m_skyPipeline;
+	VkPipeline m_shadowPipeline;
 	
 	// compute
 	VkPipelineLayout m_computePipelineLayout;
@@ -91,11 +94,25 @@ private:
 	// params
 	static constexpr float kDrawDistance = 5000.0f;
 
+	// shadow mapping
+	static constexpr uint32_t kShadowMapSize = 4096;
+	static constexpr float kShadowRadius = 1000.0f; // half-width of the shadowed square around the camera
+	static constexpr float kShadowDepth = 4000.0f;
+	static constexpr float kShadowDistance = 1000.0f;  // shadows stop this far from the camera
+	float m_shadowRadius = 0.0f;
+
+	Image m_shadowMap;
+	VkSampler m_shadowSampler;
+	glm::mat4 m_lightView;
+	glm::vec2 m_shadowCenter; // light-space xy of box center
+	std::vector<GPUInstance> m_shadowCasters;
+
 	Buffer m_heightfield;
 
 	void createPipelineLayout();
 	void createGraphicsPipeline();
 	void createSkyPipeline();
+	void createShadowPipeline();
 	
 	// compute pipeline
 	void createComputePipelines();
@@ -104,6 +121,8 @@ private:
 	void createSynchronizationObjects();
 	void Cull(const std::vector<GPUInstance>& instances);
 	void execute(VkCommandBuffer& cmd, uint32_t imageIndex, const std::vector<GPUInstance>& instances); // draw call command recording
+	void drawBatches(VkCommandBuffer cmd, const std::vector<GPUInstance>& instances);
+	void shadowPass(VkCommandBuffer cmd, PushConstants pc);
 
 	// command buffer recording methods
 	void beginCommandBuffer(VkCommandBuffer& cmd);

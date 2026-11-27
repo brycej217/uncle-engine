@@ -38,8 +38,13 @@ struct FrameUniforms
 	float envMaxLod; // miplevels - 1
 	float envIntensity = 1.0f;
 	float exposure = 1.0f;
+	glm::mat4 lightViewProj; // for shadowmapping
+	glm::vec3 sunDir = glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f));
+	float shadowNormalOffset = 0.3f;
+	glm::vec3 sunColor = glm::vec3(1.0f, 0.95f, 0.85f) * 3.0f; // intensity scale
+	float shadowTexelSize = 1.0f / 4096.0f;
 };
-static_assert(sizeof(FrameUniforms) == 160);
+static_assert(sizeof(FrameUniforms) == 256);
 
 // Draw item (contains all information a renderer needs to render an object)
 struct DrawItem
