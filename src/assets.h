@@ -46,6 +46,9 @@ public:
 	Buffer& GetMaterialBuffer() { return m_materialBuffer; }
 	Buffer& GetInstanceBuffer() { return m_instanceBuffer; }
 
+	// culling setter
+	void SetMeshBounds(Handle<GPUMesh> mesh, const glm::vec3& center, float radius);
+
 private:
 	const Device* m_device;
 	Pool m_pool;

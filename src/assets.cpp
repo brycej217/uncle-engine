@@ -99,9 +99,28 @@ Handle<GPUMesh> Assets::CreateMesh(const ImportedMesh& mesh)
 		.typeSize = sizeof(uint32_t)
 	};
 
+	// compute bounds for mesh
+	glm::vec3 lo(FLT_MAX);
+	glm::vec3 hi(-FLT_MAX);
+	for (const Vertex& v : mesh.vertices)
+	{
+		lo = glm::min(lo, v.position);
+		hi = glm::max(hi, v.position);
+	}
+	glm::vec3 center = (lo + hi) * 0.5f;
+
+	// radius is calculated by looping through all points and finding distance to center
+	float r2 = 0.0f;
+	for (const Vertex& v : mesh.vertices)
+	{
+		r2 = std::max(r2, glm::dot(v.position - center, v.position - center));
+	}
+
 	// create mesh and fill in backing
 	gpuMeshBacking.vertexBuffer = m_device->createBuffer(vertexBufferDesc, mesh.vertices.data());
 	gpuMeshBacking.indexBuffer = m_device->createBuffer(indexBufferDesc, mesh.indices.data());
+	gpuMeshBacking.boundsCenter = center;
+	gpuMeshBacking.boundsRadius = std::sqrt(r2);
 
 	// fill in gpu mesh data
 	gpuMesh.vertexBuffer = bufferAddress(m_device->vk(), gpuMeshBacking.vertexBuffer.vk());
@@ -200,4 +219,11 @@ void Assets::CreateGPUInstanceBuffer(std::vector<GPUInstance>& instances)
 	};
 
 	m_instanceBuffer = m_device->createBuffer(instanceBufferDesc, instances.data());
+}
+
+void Assets::SetMeshBounds(Handle<GPUMesh> mesh, const glm::vec3& center, float radius)
+{
+	GPUMeshBacking* backing = m_pool.Get(Handle<GPUMeshBacking>{ mesh.index });
+	backing->boundsCenter = center;
+	backing->boundsRadius = radius;
 }

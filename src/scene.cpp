@@ -26,7 +26,7 @@ void Scene::AddScatter(Handle<Model> model, const ScatterAsset& rule, std::vecto
 	for (const auto& part : m_assets->Get(model)->parts)
 	{
 		ScatterAsset asset = rule;
-		asset.local = part.localTransform;
+		asset.local = rule.local * part.localTransform;
 		asset.mesh = part.mesh;
 		asset.material = part.material;
 		out.push_back(asset);

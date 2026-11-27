@@ -52,4 +52,6 @@ struct GPUMeshBacking
 {
 	Buffer vertexBuffer;
 	Buffer indexBuffer;
+	glm::vec3 boundsCenter{ 0.0f }; // mesh local bounds
+	float boundsRadius = 0.0f; // 0 = never cull
 };

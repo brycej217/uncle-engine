@@ -49,6 +49,7 @@ void App::Run()
 	Handle<Model> rocks = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/rock.glb");
 	ScatterAsset rocksRule
 	{
+		.local = glm::scale(glm::mat4x4{1.0f}, glm::vec3{5.0f}),
 		.slopeBand = { 0.35f, 0.55f, 0.85f, 0.95f },
 		.spacing = 40.0f,
 	};
@@ -58,6 +59,7 @@ void App::Run()
 	Handle<Model> tree = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/tree.glb");
 	ScatterAsset treeRule
 	{
+		.local = glm::scale(glm::mat4x4{1.0f}, glm::vec3{8.0f}),
 		.slopeBand = { 0.35f, 0.55f, 0.85f, 0.95f },
 		.spacing = 50.0f,
 	};
@@ -71,12 +73,27 @@ void App::Run()
 	m_renderer.GenerateTerrain(Handle<GPUMesh>{ m_assets.Get(terrain)->parts[0].mesh });
 	m_scene.Spawn(terrain, glm::mat4(1.0f), instances); // place in word by appending to instance buffer
 
+	// set terrain bounds to 0 to signal to skip culling
+	Handle<GPUMesh> terrainMesh{ m_assets.Get(terrain)->parts[0].mesh };
+	using namespace terrain;
+	const glm::vec3 halfExtent{ kSize * 0.5f, kAmplitude * 0.5f, kSize * 0.5f };
+	m_assets.SetMeshBounds(terrainMesh, halfExtent, glm::length(halfExtent) * 1.05f);
+
 	// create scattered instance buffer in compute and append to instances
-	std::vector<GPUInstance> placed = m_renderer.PlaceAssets(scatter);
+	std::vector <GPUInstance> placed = m_renderer.PlaceAssets(scatter);
 	instances.insert(instances.end(), placed.begin(), placed.end());
+	m_renderer.CreateInstanceBuffers(static_cast<uint32_t>(instances.size()));
 
 	// create gpu visible instane buffer for rendering
 	m_assets.CreateGPUInstanceBuffer(instances);
+
+	uint64_t tris = 0;
+	for (uint32_t i = 0; i < static_cast<uint32_t>(instances.size()); ) {
+		uint32_t mesh = instances[i].mesh, first = i;
+		while (i < static_cast<uint32_t>(instances.size()) && instances[i].mesh == mesh) ++i;
+		tris += uint64_t(m_assets.Get(Handle<GPUMesh>{ mesh })->indexCount / 3)* (i - first);
+	}
+	std::printf("triangles per frame: %llu\n", tris);
 
 	while (!glfwWindowShouldClose(m_window))
 	{

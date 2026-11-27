@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/matrix_access.hpp>
 
 #include "utils.h"
 
@@ -199,6 +200,22 @@ void Renderer::CreateDescriptorSets(const std::vector<GPUTexture>& textures)
 		std::array<VkWriteDescriptorSet, 1> descriptorWrites = { textureWrite };
 		vkUpdateDescriptorSets(m_device->vk(), descriptorWrites.size(), descriptorWrites.data(), 0, nullptr);
 	}
+}
+
+void Renderer::CreateInstanceBuffers(uint32_t maxInstances)
+{
+	BufferDesc desc
+	{
+		.size = sizeof(GPUInstance) * maxInstances,
+		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+		.allocFlags = VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT,
+		.typeSize = sizeof(GPUInstance)
+	};
+	for (auto& frame : m_frames)
+	{
+		frame.instanceBuffer = m_device->createBuffer(desc);
+	}
+	m_visible.reserve(maxInstances);
 }
 
 void Renderer::GenerateTerrain(Handle<GPUMesh> terrainMesh)
@@ -766,6 +783,74 @@ void Renderer::createSynchronizationObjects()
 	}
 }
 
+namespace
+{
+	// Gribb–Hartmann plane extraction
+	// glm is column-major so rows come from glm::row
+	std::array<glm::vec4, 6> extractPlanes(const glm::mat4& matrix)
+	{
+		const glm::vec4 r0 = glm::row(matrix, 0);
+		const glm::vec4 r1 = glm::row(matrix, 1);
+		const glm::vec4 r2 = glm::row(matrix, 2);
+		const glm::vec4 r3 = glm::row(matrix, 3);
+
+		std::array<glm::vec4, 6> planes // each vec4 is Gribb-Hartmann a, b, c, d coefficients
+		{ 
+			r3 + r0, 
+			r3 - r0, 
+			r3 + r1, 
+			r3 - r1, 
+			r3 + r2, 
+			r3 - r2 
+		};
+
+		for (auto& p : planes) p /= glm::length(glm::vec3(p)); // normalize so distances are in world units
+		return planes;
+	}
+
+	bool sphereInFrustum(const std::array<glm::vec4, 6>& planes, const glm::vec3& center, float radius)
+	{
+		for (const auto& plane : planes)
+		{
+			if (glm::dot(glm::vec3(plane), center) + plane.w < -radius) return false; 
+		}
+
+		return true;
+	}
+}
+
+static constexpr float kDrawDistance = 1500.0f;
+
+void Renderer::Cull(const std::vector<GPUInstance>& instances)
+{
+	const auto planes = extractPlanes(m_uniforms.proj * m_uniforms.view);
+	const glm::vec3 cameraPosition = m_uniforms.cameraPos;
+
+	m_visible.clear();
+	for (const GPUInstance& instance : instances)
+	{
+		const GPUMeshBacking* backing = m_assets->Get(Handle<GPUMeshBacking>{ instance.mesh });
+		
+		// 0.0f is signal to skip culling
+		if (backing->boundsRadius == 0.0f) 
+		{ 
+			m_visible.push_back(instance); 
+			continue; 
+		}
+
+		// extract center and scale bounds radius by instance transform
+		glm::vec3 center = glm::vec3(instance.transform * glm::vec4(backing->boundsCenter, 1.0f));
+		float scale = std::max({ glm::length(glm::vec3(instance.transform[0])),
+							 glm::length(glm::vec3(instance.transform[1])),
+							 glm::length(glm::vec3(instance.transform[2])) });
+		float radius = backing->boundsRadius * scale;
+
+		if (glm::length(center - cameraPosition) - radius > kDrawDistance) continue; // distance cull
+		if (!sphereInFrustum(planes, center, radius)) continue; // frustum cull
+		m_visible.push_back(instance);
+	}
+}
+
 /*
 * Conduct render loop (synchronization between CPU, GPU and presentation engine)
 */
@@ -787,6 +872,10 @@ void Renderer::Render(const std::vector<GPUInstance>& instances)
 	}
 	vkResetFences(m_device->vk(), 1, &frame.fence); // consume wait and begin writing commands to frame command buffer
 
+	// culling
+	Cull(instances);
+	std::memcpy(frame.instanceBuffer.map(), m_visible.data(), m_visible.size() * sizeof(GPUInstance));
+
 	// copy into frame's uniform buffer
 	// Note: at this point the commands from the this frame slot have finished executing thus we will not be writing to memory in use by GPU
 	std::memcpy(frame.uniformBuffer.map(), &m_uniforms, sizeof(FrameUniforms)); 
@@ -794,7 +883,7 @@ void Renderer::Render(const std::vector<GPUInstance>& instances)
 	vkResetCommandBuffer(frame.commandBuffer, 0);
 	beginCommandBuffer(frame.commandBuffer); // begin recording commands
 
-	execute(frame.commandBuffer, imageIndex, instances); // DRAW CALL COMMANDS
+	execute(frame.commandBuffer, imageIndex, m_visible); // DRAW CALL COMMANDS
 
 	vkEndCommandBuffer(frame.commandBuffer); // stop recording commands
 
@@ -944,20 +1033,31 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex, const std::vec
 	{
 		.meshes = bufferAddress(device, m_assets->GetMeshBuffer().vk()),
 		.materials = bufferAddress(device, m_assets->GetMaterialBuffer().vk()),
-		.instances = bufferAddress(device, m_assets->GetInstanceBuffer().vk()),
+		.instances = bufferAddress(device, m_frames[m_currentFrame].instanceBuffer.vk()),
 		.frame = bufferAddress(device, m_frames[m_currentFrame].uniformBuffer.vk())
 	};
 
 	vkCmdPushConstants(cmd, m_graphicsPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PushConstants), &pc);
 
-	for (uint32_t i = 0; i < static_cast<uint32_t>(instances.size()); ++i)
-	{
-		const GPUMesh* mesh = m_assets->Get(Handle<GPUMesh>{instances[i].mesh});
-		const GPUMeshBacking* meshBacking = m_assets->Get(Handle<GPUMeshBacking>{ instances[i].mesh });
+	// batched rendering
+	const uint32_t count = static_cast<uint32_t>(instances.size());
+	uint32_t i = 0;
 
-		// draw vertices
-		vkCmdBindIndexBuffer(cmd, meshBacking->indexBuffer.vk(), 0, VK_INDEX_TYPE_UINT32);
-		vkCmdDrawIndexed(cmd, mesh->indexCount, 1, 0, 0, i); // first instance: i = gl_InstanceIndex
+	while (i < count)
+	{
+		const uint32_t mesh = instances[i].mesh;
+		const uint32_t first = i;
+
+		// collect instances with the same mesh
+		while (i < count && instances[i].mesh == mesh)
+		{
+			++i;
+		}
+
+		const GPUMesh* m = m_assets->Get(Handle<GPUMesh>{ mesh });
+		const GPUMeshBacking* b = m_assets->Get(Handle<GPUMeshBacking>{ mesh });
+		vkCmdBindIndexBuffer(cmd, b->indexBuffer.vk(), 0, VK_INDEX_TYPE_UINT32);
+		vkCmdDrawIndexed(cmd, m->indexCount, i - first, 0, 0, first); // gl_InstanceIndex = first + n
 	}
 
 	// end rendering commands

@@ -19,6 +19,7 @@ struct Frame
 	VkSemaphore imageAcquiredSemaphore; // signaled when image has been successfully acquired from swapchain
 	Buffer uniformBuffer;
 	VkDescriptorSet descriptorSet;
+	Buffer instanceBuffer;
 };
 
 struct PushConstants
@@ -45,6 +46,7 @@ public:
 	void Render(const std::vector<GPUInstance>& instances); // render loop function (synchronization draw calls)
 	void Update(Camera* camera, float deltaTime);
 	void CreateDescriptorSets(const std::vector<GPUTexture>& textures);
+	void CreateInstanceBuffers(uint32_t maxInstances);
 	void GenerateTerrain(Handle<GPUMesh> terrainMesh);
 	std::vector<GPUInstance> PlaceAssets(std::vector<ScatterAsset> scatter);
 
@@ -74,6 +76,7 @@ private:
 	// per frame rendering objects
 	std::vector<Frame> m_frames;
 	std::vector<VkSemaphore> m_renderFinishedSemaphores;
+	std::vector<GPUInstance> m_visible;
 	
 	static constexpr uint32_t kFrames = 2;
 	FrameUniforms m_uniforms;
@@ -91,6 +94,7 @@ private:
 	void createComputePipeline(std::string filePath, VkPipeline& pipeline);
 	void createRenderingObjects();
 	void createSynchronizationObjects();
+	void Cull(const std::vector<GPUInstance>& instances);
 	void execute(VkCommandBuffer& cmd, uint32_t imageIndex, const std::vector<GPUInstance>& instances); // draw call command recording
 
 	// command buffer recording methods
