@@ -286,7 +286,7 @@ struct ScatterAsset
 	float alignToNormal = 0.0f;
 	float sink = 0.05f;
 	uint32_t seed = 1;
-	uint32_t _pad = 0;
+	uint32_t orient = 0; // 0 = random, 1 = face outwards from slope
 };
 static_assert(sizeof(ScatterAsset) == 144);
 

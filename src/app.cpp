@@ -70,7 +70,6 @@ void App::Run()
 	};
 	m_scene.AddScatter(rocks, rocksRule, scatter);
 
-	// place scattered assets
 	Handle<Model> tree = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/pine_tree.glb");
 	ScatterAsset treeRule
 	{
@@ -85,6 +84,22 @@ void App::Run()
 		.seed = 22,
 	};
 	m_scene.AddScatter(tree, treeRule, scatter);
+
+	Handle<Model> boulder = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/boulder/boulder_01_4k.gltf");
+	ScatterAsset boulderRule
+	{
+		.slopeBand = { 0.15f, 0.30f, 2.0f, 2.0f },
+		.heightBand = { 0.03f, 0.10f, 2.0f, 2.0f },
+		.spacing = 20.0f,
+		.density = 0.4f,
+		.scaleMin = 8.0f,
+		.scaleMax = 20.0f,
+		.alignToNormal = 0.7f,
+		.sink = 0.35f,
+		.seed = 33,
+		.orient = 0, 
+	};
+	//m_scene.AddScatter(boulder, boulderRule, scatter);
 
 	// environment mapping
 	Handle<GPUTexture> env = m_assets.LoadEnvironment("C:/Users/bryce/OneDrive/Desktop/Assets/sky.hdr");

@@ -23,7 +23,7 @@ struct ScatterAsset
     float alignToNormal; // 0 upright, 1 follows terrain
     float sink; // fraction of scale pushed into the ground
     uint  seed;
-    uint  _pad;
+    uint  orient;
 };
 
 layout(buffer_reference, scalar) readonly buffer Heights { float h[]; };
@@ -91,6 +91,22 @@ mat4 makeTRS(vec3 pos, vec3 up, float yaw, float s)
     return mat4(vec4(right * s, 0.0), vec4(up * s, 0.0), vec4(forward * s, 0.0), vec4(pos, 1.0));
 }
 
+mat4 FaceOutward(vec3 pos, vec3 n, float jitter, float s, float tilt, float sink)
+{
+    vec3 h = vec3(n.x, 0.0, n.z);
+    h = dot(h, h) > 1e-6 ? normalize(h) : vec3(0, 0, 1);
+    float c = cos(jitter), sn = sin(jitter);
+    h = vec3(c * h.x - sn * h.z, 0.0, sn * h.x + c * h.z); // small random yaw so faces aren't uniform
+
+    vec3 fwd   = normalize(mix(h, n, tilt)); // tilt back toward lying on the slope
+    vec3 right = normalize(cross(vec3(0, 1, 0), fwd));
+    vec3 up    = cross(fwd, right);
+
+    pos -= fwd * sink * s; // push into the hillside
+
+    return mat4(vec4(right * s, 0), vec4(up * s, 0), vec4(fwd * s, 0), vec4(pos, 1));
+}
+
 void main()
 {
     uvec2 cell = gl_GlobalInvocationID.xy;
@@ -120,11 +136,22 @@ void main()
     if (i >= A.capacity) return;
 
     // 5. place in world with a local transform
-    float s = mix(A.scaleMin, A.scaleMax, rnd(pcg(h + 1u)));
-    float yaw = 6.2831853 * rnd(pcg(h + 2u));
-    vec3  up  = normalize(mix(vec3(0.0, 1.0, 0.0), n, A.alignToNormal));
-    vec3  pos = vec3(local.x + pc.terrainOrigin.x, y - A.sink * s, local.y + pc.terrainOrigin.y);
+    float s      = mix(A.scaleMin, A.scaleMax, rnd(pcg(h + 1u)));
+    vec3  ground = vec3(local.x + pc.terrainOrigin.x, y, local.y + pc.terrainOrigin.y); // point on the terrain
+
+    mat4 trs;
+    if (A.orient == 1u)
+    {
+        float jitter = (rnd(pcg(h + 2u)) - 0.5) * 0.6;
+        trs = FaceOutward(ground, n, jitter, s, A.alignToNormal, A.sink);
+    }
+    else
+    {
+        float yaw = 6.2831853 * rnd(pcg(h + 2u));
+        vec3  up  = normalize(mix(vec3(0.0, 1.0, 0.0), n, A.alignToNormal));
+        trs = makeTRS(ground - vec3(0.0, A.sink * s, 0.0), up, yaw, s);
+    }
 
     // world = placement * part-local (part offset applied in the placed object's space)
-    pc.instances.i[A.firstSlot + i] = GPUInstance(makeTRS(pos, up, yaw, s) * A.local, A.mesh, A.material, 0u, 0u);
+    pc.instances.i[A.firstSlot + i] = GPUInstance(trs * A.local, A.mesh, A.material, 0u, 0u);
 }

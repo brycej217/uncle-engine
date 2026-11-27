@@ -591,8 +591,8 @@ void Renderer::createGraphicsPipeline()
 		VERTEX,
 		FRAGMENT
 	};
-	auto vertexModule = createShaderModule("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/vert.spv");
-	auto fragmentModule = createShaderModule("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/frag.spv");
+	auto vertexModule = createShaderModule(UNCLE_SHADER_DIR "vert.spv");
+	auto fragmentModule = createShaderModule(UNCLE_SHADER_DIR "frag.spv");
 
 	// SHADER STAGE SETUP
 	// declares shader stage information (entry points, stages)
@@ -753,8 +753,8 @@ void Renderer::createSkyPipeline()
 		VERTEX,
 		FRAGMENT
 	};
-	auto vertexModule = createShaderModule("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/sky_vert.spv");
-	auto fragmentModule = createShaderModule("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/sky_frag.spv");
+	auto vertexModule = createShaderModule(UNCLE_SHADER_DIR "sky_vert.spv");
+	auto fragmentModule = createShaderModule(UNCLE_SHADER_DIR "sky_frag.spv");
 
 	// SHADER STAGE SETUP
 	// declares shader stage information (entry points, stages)
@@ -914,7 +914,7 @@ void Renderer::createShadowPipeline()
 	{
 		VERTEX,
 	};
-	auto vertexModule = createShaderModule("C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/shadow.spv");
+	auto vertexModule = createShaderModule(UNCLE_SHADER_DIR "shadow.spv");
 
 	// SHADER STAGE SETUP
 	// declares shader stage information (entry points, stages)
@@ -1079,7 +1079,7 @@ void Renderer::createComputePipelines()
 
 	vkCreatePipelineLayout(m_device->vk(), &layoutCreateInfo, nullptr, &m_computePipelineLayout);
 
-	const std::string dir = "C:/Users/bryce/OneDrive/Desktop/Projects/uncle-engine/src/shaders/";
+	const std::string dir = UNCLE_SHADER_DIR;
 	createComputePipeline(dir + "heightfield.spv", m_heightfieldPipeline, m_computePipelineLayout);
 	createComputePipeline(dir + "terrainbuild.spv", m_terrainBuildPipeline, m_computePipelineLayout);
 	createComputePipeline(dir + "hydraulic.spv", m_hydraulicPipeline, m_computePipelineLayout);
