@@ -259,3 +259,39 @@ struct ImportedModel
 	std::vector<ImportedMesh> meshes;
 	std::vector<ImportedPart> parts;
 };
+
+struct ScatterAsset
+{
+	glm::mat4x4 local{ 1.0f };
+	glm::vec4 slopeBand{ -1, -1, 2, 2 };
+	glm::vec4 heightBand{ -1, -1, 2, 2 };
+	uint32_t mesh = 0;
+	uint32_t material = 0;
+	uint32_t firstSlot = 0;
+	uint32_t capacity = 0;
+	float spacing = 4.0f;
+	float density = 1.0f;
+	float scaleMin = 0.8f;
+	float scaleMax = 1.2f;
+	float alignToNormal = 0.0f;
+	float sink = 0.05f;
+	uint32_t seed = 1;
+	uint32_t _pad = 0;
+};
+static_assert(sizeof(ScatterAsset) == 144);
+
+struct PlacementPushConstants
+{
+	VkDeviceAddress heights; // heightfield buffer
+	VkDeviceAddress assets; // asset rules
+	VkDeviceAddress counts;
+	VkDeviceAddress instances; // instance data (mesh, material)
+	glm::vec2 terrainOrigin;
+	float triangleSize;
+	uint32_t verticesPerSide;
+	float maxHeight;
+	uint32_t asset;
+	uint32_t gridSize;
+	uint32_t _pad;
+};
+static_assert(sizeof(PlacementPushConstants) == 64);

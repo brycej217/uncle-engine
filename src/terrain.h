@@ -7,7 +7,7 @@ namespace terrain
     ImportedModel BuildModel(); // forward declare
 
     inline constexpr float    kSize = 10000.0f;
-    inline constexpr uint32_t kResolution = 8000;
+    inline constexpr uint32_t kResolution = 2048;
     inline constexpr uint32_t kVerticesPerSide = kResolution + 1;
     inline constexpr float    kTriangleSize = kSize / kResolution;
     inline constexpr float    kNoiseScale = 0.004f;

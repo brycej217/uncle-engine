@@ -14,4 +14,5 @@ public:
 	void Init(Assets* assets);
 
 	void Spawn(Handle<Model> handle, const glm::mat4x4& transform, std::vector<GPUInstance>& out);
+	void AddScatter(Handle<Model> model, const ScatterAsset& rule, std::vector<ScatterAsset>& out);
 };

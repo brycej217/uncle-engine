@@ -20,3 +20,15 @@ void Scene::Spawn(Handle<Model> handle, const glm::mat4x4& transform, std::vecto
 		);
 	}
 }
+
+void Scene::AddScatter(Handle<Model> model, const ScatterAsset& rule, std::vector<ScatterAsset>& out)
+{
+	for (const auto& part : m_assets->Get(model)->parts)
+	{
+		ScatterAsset asset = rule;
+		asset.local = part.localTransform;
+		asset.mesh = part.mesh;
+		asset.material = part.material;
+		out.push_back(asset);
+	}
+}

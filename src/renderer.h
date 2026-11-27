@@ -46,7 +46,7 @@ public:
 	void Update(Camera* camera, float deltaTime);
 	void CreateDescriptorSets(const std::vector<GPUTexture>& textures);
 	void GenerateTerrain(Handle<GPUMesh> terrainMesh);
-	void PlaceAssets();
+	std::vector<GPUInstance> PlaceAssets(std::vector<ScatterAsset> scatter);
 
 private:
 	// borrowed handles
@@ -69,6 +69,7 @@ private:
 	VkPipeline m_heightfieldPipeline;
 	VkPipeline m_terrainBuildPipeline;
 	VkPipeline m_hydraulicPipeline;
+	VkPipeline m_placementPipeline;
 
 	// per frame rendering objects
 	std::vector<Frame> m_frames;

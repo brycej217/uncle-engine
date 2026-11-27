@@ -43,17 +43,40 @@ void App::Run()
 	}
 	Handle<Model> terrain = m_assets.Register("terrain", terrain::BuildModel());
 
+	// place scattered assets
+	std::vector<ScatterAsset> scatter;
+
+	Handle<Model> rocks = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/rock.glb");
+	ScatterAsset rocksRule
+	{
+		.slopeBand = { 0.35f, 0.55f, 0.85f, 0.95f },
+		.spacing = 40.0f,
+	};
+	m_scene.AddScatter(rocks, rocksRule, scatter);
+
+	// place scattered assets
+	Handle<Model> tree = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/tree.glb");
+	ScatterAsset treeRule
+	{
+		.slopeBand = { 0.35f, 0.55f, 0.85f, 0.95f },
+		.spacing = 50.0f,
+	};
+	m_scene.AddScatter(tree, treeRule, scatter);
+
+	// create gpu tables and textures
 	m_assets.CreateGPUBuffers();
 	m_renderer.CreateDescriptorSets(m_assets.GetItems<GPUTexture>());
 
+	// create terrain by modifying terrain mesh in compute
 	m_renderer.GenerateTerrain(Handle<GPUMesh>{ m_assets.Get(terrain)->parts[0].mesh });
+	m_scene.Spawn(terrain, glm::mat4(1.0f), instances); // place in word by appending to instance buffer
 
-	// make gpu resources visible (flush)
-	m_scene.Spawn(terrain, glm::translate(glm::mat4(1.0f), { 0.0f, 50.0f, 0.0f }), instances);
+	// create scattered instance buffer in compute and append to instances
+	std::vector<GPUInstance> placed = m_renderer.PlaceAssets(scatter);
+	instances.insert(instances.end(), placed.begin(), placed.end());
 
+	// create gpu visible instane buffer for rendering
 	m_assets.CreateGPUInstanceBuffer(instances);
-
-	//m_renderer.GenerateTerrain(drawGlobals, drawItems.back()); // terrain is last mesh
 
 	while (!glfwWindowShouldClose(m_window))
 	{

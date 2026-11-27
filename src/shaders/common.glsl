@@ -56,6 +56,9 @@ layout(buffer_reference, scalar) readonly buffer Frame
     float time;
 };
 
+// graphics-only bindings
+#ifndef COMMON_STRUCTS_ONLY
+
 layout(push_constant, scalar) uniform PushConstants
 {
     Meshes meshes;
@@ -66,4 +69,6 @@ layout(push_constant, scalar) uniform PushConstants
 
 layout(set = 0, binding = 0) uniform sampler2D textures[];
 
-#endif
+#endif // COMMON_STRUCTS_ONLY
+
+#endif // COMMON_GLSL
