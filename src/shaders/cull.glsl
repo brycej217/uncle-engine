@@ -18,15 +18,12 @@ layout(buffer_reference, scalar) buffer VisibleOut { uint i[]; };
 
 layout(push_constant, scalar) uniform CullPushConstants
 {
-    Meshes meshes; 
-    Instances instances; 
-    DrawCmds draws; 
-    VisibleOut visible;
+    Meshes meshes; Instances instances; DrawCmds draws; VisibleOut visible;
     vec4  planes[6];
-    vec3  cameraPos;  
-    float maxDistance; // <= 0: skip distance test
-    uint  instanceCount; 
-    uint planeMask; // bit i set = test plane i
+    vec3  cameraPos;  float maxDistance;
+    uint  instanceCount; uint planeMask;
+    vec3  lodDistances; // switch to lod 1, 2, 3 beyond these distances (metres)
+    uint  lodBias; // added to the chosen level (shadow pass uses 1)
 } pc;
 
 void main()
@@ -38,20 +35,31 @@ void main()
     if (inst.mesh == INVALID_MESH) return; // empty slot (for local scatter later)
     GPUMesh mesh = pc.meshes.m[inst.mesh];
 
+    uint lod = 0u;
     if (mesh.boundsRadius > 0.0)
     {
         vec3  center = (inst.transform * vec4(mesh.boundsCenter, 1.0)).xyz;
         mat3  m      = mat3(inst.transform);
         float scale  = sqrt(max(max(dot(m[0], m[0]), dot(m[1], m[1])), dot(m[2], m[2])));
         float radius = mesh.boundsRadius * scale;
+        float dist   = length(center - pc.cameraPos);   // computed once, used for culling and LOD
 
-        if (pc.maxDistance > 0.0 && length(center - pc.cameraPos) - radius > pc.maxDistance) return; // distance cull
+        if (pc.maxDistance > 0.0 && dist - radius > pc.maxDistance) return; // distance cull
         for (int p = 0; p < 6; ++p)
             if ((pc.planeMask & (1u << p)) != 0u &&
                 dot(pc.planes[p].xyz, center) + pc.planes[p].w < -radius) return;
+
+        float d = max(dist - radius, 0.0); // distance to the nearest point of the bounds
+
+        if (d > pc.lodDistances.x) lod = 1u;
+        if (d > pc.lodDistances.y) lod = 2u;
+        if (d > pc.lodDistances.z) lod = 3u;
+
+        lod = min(lod + pc.lodBias, mesh.lodCount - 1u);
     }
 
-    // append to this mesh's draw; its range of the visible list starts at firstInstance
-    uint slot = atomicAdd(pc.draws.d[inst.mesh].instanceCount, 1u);
-    pc.visible.i[pc.draws.d[inst.mesh].firstInstance + slot] = id; // append instance id to visible list at this mesh's static range in visible list
+    // one draw command per (mesh, lod); its range of the visible list starts at firstInstance
+    uint di   = inst.mesh * MAX_LODS + lod;
+    uint slot = atomicAdd(pc.draws.d[di].instanceCount, 1u);
+    pc.visible.i[pc.draws.d[di].firstInstance + slot] = id;
 }

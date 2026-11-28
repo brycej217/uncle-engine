@@ -23,7 +23,7 @@ public:
 	void Init(const Device* device);
 
 	Handle<Model> Load(const std::string& path);
-	Handle<Model> Register(const std::string& key, const ImportedModel& model);
+	Handle<Model> Register(const std::string& key, const ImportedModel& model, bool generateLods = true);
 	const Model* Get(Handle<Model> handle) const;
 	
 	Handle<GPUTexture> LoadEnvironment(const std::string& path);
@@ -72,7 +72,7 @@ private:
 	Buffer m_indexBuffer;
 
 	// private creators
-	Handle<GPUMesh> CreateMesh(const ImportedMesh& mesh);
+	Handle<GPUMesh> CreateMesh(const ImportedMesh& mesh, bool generateLods);
 	Handle<GPUTexture> CreateTexture(const ImportedTexture& texture);
 	Handle<GPUMaterial> CreateMaterial(const ImportedMaterial& material, const std::vector<Handle<GPUTexture>>& textures);
 };

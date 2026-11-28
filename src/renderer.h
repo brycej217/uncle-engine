@@ -46,8 +46,12 @@ struct CullPushConstants
 	float maxDistance;
 	uint32_t instanceCount;
 	uint32_t planeMask;
+	glm::vec3 lodDistances;
+	uint32_t lodBias;
 };
-static_assert(sizeof(CullPushConstants) == 152);
+static_assert(sizeof(CullPushConstants) == 168);
+
+static constexpr glm::vec3 kLodDistances{ 60.0f, 200.0f, 600.0f };
 
 enum Binding
 {
@@ -118,6 +122,7 @@ private:
 	Buffer m_drawTemplate; // copied into draw buffers each frame
 	uint32_t m_meshCount = 0;
 	uint32_t m_instanceCount = 0;
+	uint32_t m_drawCount = 0;
 	
 	// shadow mapping
 	static constexpr uint32_t kShadowMapSize = 4096;

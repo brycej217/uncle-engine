@@ -261,35 +261,42 @@ void Renderer::CreateDrawBuffers(const std::vector<GPUInstance>& instances)
 {
 	const std::vector<GPUMesh> meshes = m_assets->GetItems<GPUMesh>();
 	m_meshCount = uint32_t(meshes.size());
+	m_drawCount = m_meshCount * kMaxLods;
 	m_instanceCount = uint32_t(instances.size());
 
-	// how many instances use each mesh
 	std::vector<uint32_t> perMesh(m_meshCount, 0);
 	for (const GPUInstance& i : instances)
 	{
-		++perMesh[i.mesh]; // index in by mesh id, get out number of instances
+		if (i.mesh != INVALID_MESH)
+		{
+			++perMesh[i.mesh];
+		}
 	}
-
-	// fill in base indirect call for each emsh
-	std::vector<VkDrawIndexedIndirectCommand> cmds(m_meshCount);
+	
+	// create one indexed draw command pointing at an lod's indices for each lod
+	std::vector<VkDrawIndexedIndirectCommand> cmds(m_drawCount, VkDrawIndexedIndirectCommand{}); // unused levels: all zero
 	uint32_t offset = 0;
 	for (uint32_t m = 0; m < m_meshCount; ++m)
 	{
-		cmds[m] = 
-		{ 
-			.indexCount = meshes[m].indexCount,
-			.instanceCount = 0, // filled in later by culling pass
-			.firstIndex = meshes[m].firstIndex, // offset into global index buffer
-			.vertexOffset = 0, // indices are stored locally, no need to add offset
-			.firstInstance = offset // give each mesh a static range in the visible list for filling in pointers
-		};
-		offset += perMesh[m];
+		for (uint32_t l = 0; l < meshes[m].lodCount; ++l)
+		{
+			cmds[m * kMaxLods + l] =
+			{
+				.indexCount = meshes[m].lodIndexCount[l],
+				.instanceCount = 0,
+				.firstIndex = meshes[m].lodFirstIndex[l],
+				.vertexOffset = 0,
+				.firstInstance = offset // start of area in instance buffer corresponding to this level's static range 
+			};
+			offset += perMesh[m];
+		}
 	}
+	const uint32_t visibleCount = offset;
 
 	// create template to be copied into frame draws
 	BufferDesc drawTemplateDesc
 	{
-		.size = sizeof(VkDrawIndexedIndirectCommand) * m_meshCount,
+		.size = sizeof(VkDrawIndexedIndirectCommand) * m_drawCount,
 		.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
 		.allocFlags = 0,
 		.typeSize = sizeof(VkDrawIndexedIndirectCommand)
@@ -298,14 +305,14 @@ void Renderer::CreateDrawBuffers(const std::vector<GPUInstance>& instances)
 
 	BufferDesc drawDesc
 	{ 
-		.size = sizeof(VkDrawIndexedIndirectCommand) * m_meshCount,
+		.size = sizeof(VkDrawIndexedIndirectCommand) * m_drawCount,
 		.usage = VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
 			 VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
 		.allocFlags = 0, 
 		.typeSize = sizeof(VkDrawIndexedIndirectCommand) };
 	BufferDesc visDesc
 	{ 
-		.size = sizeof(uint32_t) * m_instanceCount,
+		.size = sizeof(uint32_t) * visibleCount,
 		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
 		.allocFlags = 0, 
 		.typeSize = sizeof(uint32_t) 
@@ -1290,7 +1297,7 @@ void Renderer::cull(VkCommandBuffer cmd)
 {
 	Frame& frame = m_frames[m_currentFrame];
 	const VkDevice device = m_device->vk();
-	const VkDeviceSize drawBytes = sizeof(VkDrawIndexedIndirectCommand) * m_meshCount;
+	const VkDeviceSize drawBytes = sizeof(VkDrawIndexedIndirectCommand) * m_drawCount;
 
 	// reset instanceCounts by copying template into camera and shadow draws
 	VkBufferCopy region{ 0, 0, drawBytes };
@@ -1313,6 +1320,8 @@ void Renderer::cull(VkCommandBuffer cmd)
 		.maxDistance = kDrawDistance,
 		.instanceCount = m_instanceCount,
 		.planeMask = 0x3F,
+		.lodDistances = kLodDistances,
+		.lodBias = 0
 	};
 	const uint32_t groups = (m_instanceCount + 63) / 64; // 64 local
 
@@ -1331,6 +1340,7 @@ void Renderer::cull(VkCommandBuffer cmd)
 	pc.visible = bufferAddress(device, frame.shadowVisible.vk());
 	pc.maxDistance = 0.0f; 
 	pc.planeMask = 0x2F;
+	pc.lodBias = 1;
 
 	vkCmdPushConstants(cmd, m_cullPipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
 	vkCmdDispatch(cmd, groups, 1, 1);
@@ -1548,7 +1558,7 @@ void Renderer::drawIndirect(VkCommandBuffer cmd, VkPipelineLayout layout, PushCo
 	pc.visible = bufferAddress(m_device->vk(), visible.vk());
 	vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
 	vkCmdBindIndexBuffer(cmd, m_assets->GetIndexBuffer().vk(), 0, VK_INDEX_TYPE_UINT32);
-	vkCmdDrawIndexedIndirect(cmd, draws.vk(), 0, m_meshCount, sizeof(VkDrawIndexedIndirectCommand));
+	vkCmdDrawIndexedIndirect(cmd, draws.vk(), 0, m_drawCount, sizeof(VkDrawIndexedIndirectCommand));
 }
 
 void Renderer::shadowPass(VkCommandBuffer cmd, PushConstants pc)

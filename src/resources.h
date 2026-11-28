@@ -14,16 +14,21 @@ struct Handle
 };
 
 // GPU SIDE RESOURCES
+constexpr uint32_t kMaxLods = 4;
+constexpr uint32_t INVALID_MESH = 0xFFFFFFFFu;
 struct GPUMesh
 {
 	VkDeviceAddress vertexBuffer;
 	VkDeviceAddress indexBuffer; // unused (old system)
-	uint32_t indexCount;
-	uint32_t firstIndex;
 	glm::vec3 boundsCenter;
 	float boundsRadius; // 0 is signal to never cull
+	uint32_t lodFirstIndex[kMaxLods]; // offset of each level in global index buffer
+	uint32_t lodIndexCount[kMaxLods];
+	float lodError[kMaxLods]; // simplification error in mesh units (lod 0 = 0)
+	uint32_t  lodCount;
+	uint32_t  _pad;
 };
-static_assert(sizeof(GPUMesh) == 40);
+static_assert(sizeof(GPUMesh) == 88);
 
 constexpr uint32_t MATERIAL_TERRAIN = 1u;
 struct GPUMaterial

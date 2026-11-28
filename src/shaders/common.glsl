@@ -22,14 +22,19 @@ struct Vertex
 layout(buffer_reference, scalar) readonly buffer Vertices { Vertex   v[]; };
 layout(buffer_reference, scalar) readonly buffer Indices  { uint     i[]; }; // unused: index buffer is bound
 
-struct GPUMesh 
-{ 
-    Vertices vertexBuffer; 
-    Indices indexBuffer; 
-    uint indexCount; 
-    uint firstIndex;
-    vec3 boundsCenter; 
-    float boundsRadius; 
+const uint MAX_LODS = 4u;
+
+struct GPUMesh
+{
+    Vertices vertexBuffer;
+    Indices  indexBuffer;
+    vec3     boundsCenter;
+    float    boundsRadius;
+    uint     lodFirstIndex[MAX_LODS];
+    uint     lodIndexCount[MAX_LODS];
+    float    lodError[MAX_LODS];
+    uint     lodCount;
+    uint     _pad;
 };
 
 struct GPUMaterial

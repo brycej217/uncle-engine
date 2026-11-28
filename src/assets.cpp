@@ -1,5 +1,63 @@
 #include "assets.h"
 #include "utils.h"
+#include <meshoptimizer.h>
+
+namespace
+{
+	struct MeshLods
+	{
+		std::vector<std::vector<uint32_t>> indices; // one index list per level, all into the same vertices
+		std::vector<float> errors; // mesh units
+	};
+
+	MeshLods BuildLods(const ImportedMesh& mesh, bool simplify)
+	{
+		MeshLods out;
+		if (!simplify || mesh.vertices.empty())
+		{
+			out.indices.push_back(mesh.indices); // terrain etc: as-is
+			out.errors.push_back(0.0f);
+			return out;
+		}
+
+		const float* positions = &mesh.vertices[0].position.x; // position is Vertex's first member
+		const size_t vertexCount = mesh.vertices.size();
+		const size_t stride = sizeof(Vertex);
+
+		// converts meshopt's relative error (fraction of mesh size) into mesh units
+		const float errorScale = meshopt_simplifyScale(positions, vertexCount, stride);
+
+		// lod 0: original triangles, reordered for the GPU's vertex cache
+		std::vector<uint32_t> lod0(mesh.indices.size());
+		meshopt_optimizeVertexCache(lod0.data(), mesh.indices.data(), mesh.indices.size(), vertexCount);
+		out.indices.push_back(std::move(lod0));
+		out.errors.push_back(0.0f);
+
+		// each further level keeps 1/4 of the previous triangle count, always simplified from the original
+		size_t target = mesh.indices.size();
+		for (uint32_t l = 1; l < kMaxLods; ++l)
+		{
+			target = (target / 4) / 3 * 3; // whole triangles
+			if (target < 3 * 64) break; // too small to be worth a level
+
+			std::vector<uint32_t> lod(mesh.indices.size());
+			float relError = 0.0f;
+			size_t count = meshopt_simplify(lod.data(), mesh.indices.data(), mesh.indices.size(),
+				positions, vertexCount, stride,
+				target,
+				0.5f, // max error allowed; selection below decides when a level is acceptable
+				0, &relError);
+
+			if (count >= out.indices.back().size() * 9 / 10) break; // simplifier stalled: no real gain
+
+			lod.resize(count);
+			meshopt_optimizeVertexCache(lod.data(), lod.data(), count, vertexCount);
+			out.indices.push_back(std::move(lod));
+			out.errors.push_back(relError * errorScale);
+		}
+		return out;
+	}
+}
 
 void Assets::Init(const Device* device)
 {
@@ -39,13 +97,13 @@ Handle<Model> Assets::Load(const std::string& path)
 	return Register(path, model);
 }
 
-Handle<Model> Assets::Register(const std::string& key, const ImportedModel& importedModel)
+Handle<Model> Assets::Register(const std::string& key, const ImportedModel& importedModel, bool generateLods)
 {
 	// upload GPU resources
 	std::vector<Handle<GPUMesh>> meshes;
 	for (auto& importedMesh : importedModel.meshes)
 	{
-		meshes.push_back(CreateMesh(importedMesh)); // push back handle into slot corresponding to this mesh
+		meshes.push_back(CreateMesh(importedMesh, generateLods)); // push back handle into slot corresponding to this mesh
 	}
 
 	std::vector<Handle<GPUTexture>> textures;
@@ -85,7 +143,7 @@ Handle<GPUTexture> Assets::LoadEnvironment(const std::string& path)
 	return m_environment = CreateTexture(hdr);
 }
 
-Handle<GPUMesh> Assets::CreateMesh(const ImportedMesh& mesh)
+Handle<GPUMesh> Assets::CreateMesh(const ImportedMesh& mesh, bool generateLods)
 {
 	GPUMesh gpuMesh{};
 	GPUMeshBacking gpuMeshBacking{};
@@ -100,14 +158,18 @@ Handle<GPUMesh> Assets::CreateMesh(const ImportedMesh& mesh)
 
 	// create mesh and fill in backing
 	gpuMeshBacking.vertexBuffer = m_device->createBuffer(vertexBufferDesc, mesh.vertices.data());
-
-	// fill in gpu mesh data
 	gpuMesh.vertexBuffer = bufferAddress(m_device->vk(), gpuMeshBacking.vertexBuffer.vk());
-	gpuMesh.indexCount = static_cast<uint32_t>(mesh.indices.size());
-	gpuMesh.firstIndex = static_cast<uint32_t>(m_allIndices.size());
 
-	// upload indices to global buffer
-	m_allIndices.insert(m_allIndices.end(), mesh.indices.begin(), mesh.indices.end());
+	// generate LODs
+	MeshLods lods = BuildLods(mesh, generateLods);
+	gpuMesh.lodCount = static_cast<uint32_t>(lods.indices.size());
+	for (uint32_t l = 0; l < gpuMesh.lodCount; ++l)
+	{
+		gpuMesh.lodFirstIndex[l] = static_cast<uint32_t>(m_allIndices.size());
+		gpuMesh.lodIndexCount[l] = static_cast<uint32_t>(lods.indices[l].size());
+		gpuMesh.lodError[l] = lods.errors[l];
+		m_allIndices.insert(m_allIndices.end(), lods.indices[l].begin(), lods.indices[l].end());
+	}
 
 	//// BOUNDS
 

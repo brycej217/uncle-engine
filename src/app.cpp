@@ -41,7 +41,7 @@ void App::Run()
 		Handle<Model> handle = m_assets.Load(path);
 		m_scene.Spawn(handle, glm::mat4x4{ 1.0f }, instances);
 	}
-	Handle<Model> terrain = m_assets.Register("terrain", terrain::BuildModel());
+	Handle<Model> terrain = m_assets.Register("terrain", terrain::BuildModel(), false);
 
 	Handle<GPUMesh> terrainMesh{ m_assets.Get(terrain)->parts[0].mesh };
 	Handle<GPUMaterial> terrainMaterial{ m_assets.Get(terrain)->parts[0].material };

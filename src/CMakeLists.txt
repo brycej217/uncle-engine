@@ -6,6 +6,7 @@ find_package(glm CONFIG REQUIRED)
 find_package(VulkanMemoryAllocator CONFIG REQUIRED)
 find_package(Stb REQUIRED)
 find_path(TINYGLTF_INCLUDE_DIR NAMES tiny_gltf.h)
+find_package(meshoptimizer CONFIG REQUIRED)
 
 set(CORE_SOURCES
     main.cpp
@@ -125,6 +126,7 @@ target_link_libraries(UncleEngine PRIVATE
     glfw
     glm::glm
     GPUOpen::VulkanMemoryAllocator
+    meshoptimizer::meshoptimizer
 )
 
 target_include_directories(UncleEngine PRIVATE
