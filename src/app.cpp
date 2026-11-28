@@ -54,56 +54,26 @@ void App::Run()
 
 	// place scattered assets
 	std::vector<ScatterAsset> scatter;
+	scatterAssets(scatter);
 
-	Handle<Model> rocks = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/rock.glb");
-	ScatterAsset rocksRule
-	{
-		.slopeBand = { 0.10f, 0.20f, 0.70f, 0.85f },
-		.heightBand = { -1.0f, -1.0f, 2.0f, 2.0f },
-		.spacing = 15.0f,
-		.density = 0.3f,
-		.scaleMin = 3.0f,
-		.scaleMax = 8.0f,
-		.alignToNormal = 0.8f, // mostly follows the slope
-		.sink = 0.25f,
-		.seed = 11,
-	};
-	m_scene.AddScatter(rocks, rocksRule, scatter);
-
-	Handle<Model> tree = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/pine_tree.glb");
-	ScatterAsset treeRule
-	{
-		.slopeBand = { -1.0f, -1.0f, 0.06f, 0.13f }, // full up to 20, gone by 30
-		.heightBand = { -1.0f, -1.0f, 0.55f, 0.70f }, // thin out from halfway up
-		.spacing = 15.0f,
-		.density = 0.2f,
-		.scaleMin = 12.0f,
-		.scaleMax = 18.0f,
-		.alignToNormal = 0.0f, // trees grow straight up
-		.sink = 0.05f, // just enough that the trunk doesn't float on slopes
-		.seed = 22,
-	};
-	m_scene.AddScatter(tree, treeRule, scatter);
-
-	Handle<Model> boulder = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/boulder/boulder_01_4k.gltf");
-	ScatterAsset boulderRule
-	{
-		.slopeBand = { 0.15f, 0.30f, 2.0f, 2.0f },
-		.heightBand = { 0.03f, 0.10f, 2.0f, 2.0f },
-		.spacing = 20.0f,
-		.density = 0.4f,
-		.scaleMin = 8.0f,
-		.scaleMax = 20.0f,
-		.alignToNormal = 0.7f,
-		.sink = 0.35f,
-		.seed = 33,
-		.orient = 0, 
-	};
-	//m_scene.AddScatter(boulder, boulderRule, scatter);
+	// scatter local assets
+	std::vector<ScatterAsset> local;
+	scatterLocalAssets(local);
 
 	// environment mapping
 	Handle<GPUTexture> env = m_assets.LoadEnvironment("C:/Users/bryce/OneDrive/Desktop/Assets/sky.hdr");
 	m_renderer.SetEnvironment(env.index, float(m_assets.EnvironmentMapMipLevels() - 1));
+
+	// terrain material loading
+	const std::string root = "C:/Users/bryce/OneDrive/Desktop/Assets/terrain/";
+	TerrainLayer sand  = m_assets.LoadTerrainLayer(root + "sandy_gravel_4k.gltf",      4.0f);
+	TerrainLayer grass = m_assets.LoadTerrainLayer(root + "rocky_terrain_02_4k.gltf", 3.0f);
+	TerrainLayer rock  = m_assets.LoadTerrainLayer(root + "dark_rock_02_4k.gltf",   8.0f);
+	TerrainLayer snow  = m_assets.LoadTerrainLayer(root + "snow_02_4k.gltf",           6.0f);
+
+	// order: SAND, GRASS, DIRT, ROCK, SNOW
+	TerrainMaterial terrainLayers{ { sand, grass, sand, rock, snow } };
+	m_assets.SetTerrainMaterial(terrainLayers);
 
 	// create gpu tables and textures
 	m_assets.CreateGPUBuffers();
@@ -116,6 +86,10 @@ void App::Run()
 	// create scattered instance buffer in compute and append to instances
 	std::vector <GPUInstance> placed = m_renderer.PlaceAssets(scatter);
 	instances.insert(instances.end(), placed.begin(), placed.end());
+
+	// append local slots to instance buffer
+	std::vector<GPUInstance> localSlots = m_renderer.SetLocalScatter(local, 1000.0f, uint32_t(instances.size()));
+	instances.insert(instances.end(), localSlots.begin(), localSlots.end());
 
 	// create gpu visible instane buffer for rendering
 	m_assets.CreateGPUInstanceBuffer(instances);
@@ -170,4 +144,85 @@ void App::createWindow(uint32_t width, uint32_t height)
 		"UncleEngine", nullptr, nullptr);
 
 	glfwSetWindowUserPointer(m_window, this);
+}
+
+void App::scatterAssets(std::vector<ScatterAsset>& scatter)
+{
+	Handle<Model> rocks = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/rock.glb");
+	ScatterAsset rocksRule
+	{
+		.slopeBand = { 0.10f, 0.20f, 0.70f, 0.85f },
+		.heightBand = { -1.0f, -1.0f, 2.0f, 2.0f },
+		.spacing = 15.0f,
+		.density = 0.3f,
+		.scaleMin = 3.0f,
+		.scaleMax = 8.0f,
+		.alignToNormal = 0.8f, // mostly follows the slope
+		.sink = 0.25f,
+		.seed = 11,
+	};
+	//m_scene.AddScatter(rocks, rocksRule, scatter);
+
+	Handle<Model> tree = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/tree_small_02_4k/tree_small_02_4k.gltf");
+	ScatterAsset treeRule
+	{
+		.slopeBand = { -1.0f, -1.0f, 0.06f, 0.13f }, // full up to 20, gone by 30
+		.heightBand = { -1.0f, -1.0f, 0.55f, 0.70f }, // thin out from halfway up
+		.spacing = 15.0f,
+		.density = 0.02f,
+		.scaleMin = 12.0f,
+		.scaleMax = 30.0f,
+		.alignToNormal = 0.0f, // trees grow straight up
+		.sink = 0.05f, // just enough that the trunk doesn't float on slopes
+		.seed = 22,
+	};
+	m_scene.AddScatter(tree, treeRule, scatter);
+
+	Handle<Model> trunk = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/dead_tree_trunk_4k/dead_tree_trunk_4k.gltf");
+	ScatterAsset trunkRule
+	{
+		.slopeBand = { -1.0f, -1.0f, 0.06f, 0.13f }, // full up to 20, gone by 30
+		.heightBand = { -1.0f, -1.0f, 0.55f, 0.70f },
+		.spacing = 15.0f,
+		.density = 0.03f,
+		.scaleMin = 5.0f,
+		.scaleMax = 18.0f,
+		.alignToNormal = 0.5f, // mostly follows the slope
+		.sink = 0.05f,
+		.seed = 33,
+	};
+	m_scene.AddScatter(trunk, trunkRule, scatter);
+}
+
+void App::scatterLocalAssets(std::vector<ScatterAsset>& local)
+{
+	//Handle<Model> pebbles = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/pebbles.glb");
+	//ScatterAsset pebbleRule
+	//{
+	//	.slopeBand = { -1.0f, -1.0f, 0.50f, 0.70f },  // anywhere but cliffs
+	//	.heightBand = { -1.0f, -1.0f, 2.0f, 2.0f },
+	//	.spacing = 0.8f,
+	//	.density = 0.5f,
+	//	.scaleMin = 0.5f,                         // depends on the mesh's own size
+	//	.scaleMax = 1.5f,
+	//	.alignToNormal = 1.0f,                         // lie flat on the ground
+	//	.sink = 0.2f,
+	//	.seed = 101,
+	//};
+	//m_scene.AddScatter(pebbles, pebbleRule, local);
+
+	Handle<Model> grass = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/terrain_local/grass1.glb");
+	ScatterAsset grassRule
+	{
+		.slopeBand = { -1.0f, -1.0f, 0.15f, 0.25f },  // gentle slopes only
+		.heightBand = { -1.0f, -1.0f, 0.35f, 0.45f },  // roughly where the grass texture layer is
+		.spacing = 3.6f,
+		.density = 0.2f,
+		.scaleMin = 1.8f,
+		.scaleMax = 3.8f,
+		.alignToNormal = 0.3f,
+		.sink = 0.05f,
+		.seed = 202,
+	};
+	m_scene.AddScatter(grass, grassRule, local);
 }

@@ -1,6 +1,8 @@
 #include "assets.h"
 #include "utils.h"
 #include <meshoptimizer.h>
+#include <stb_image.h>
+#include <filesystem>
 
 namespace
 {
@@ -141,6 +143,22 @@ Handle<GPUTexture> Assets::LoadEnvironment(const std::string& path)
 	ImportedTexture hdr = LoadHDR(path);
 	m_envMipLevels = uint32_t(std::floor(std::log2(std::max(hdr.texWidth, hdr.texHeight)))) + 1;
 	return m_environment = CreateTexture(hdr);
+}
+
+Handle<GPUTexture> Assets::LoadTexture(const std::string& path, TextureType type)
+{
+	int w, h, c;
+	stbi_uc* data = stbi_load(path.c_str(), &w, &h, &c, STBI_rgb_alpha);  // always 4 channels
+	if (!data) throw std::runtime_error("Failed to load texture: " + path);
+
+	ImportedTexture tex{};
+	tex.texWidth = w;
+	tex.texHeight = h;
+	tex.type = type; // DIFFUSE -> sRGB; anything else -> UNORM
+	tex.pixels.assign(data, data + size_t(w) * h * 4);
+	stbi_image_free(data);
+
+	return CreateTexture(tex);
 }
 
 Handle<GPUMesh> Assets::CreateMesh(const ImportedMesh& mesh, bool generateLods)
@@ -311,4 +329,54 @@ void Assets::SetMaterialFlag(Handle<GPUMaterial> material, uint32_t flag)
 {
 	GPUMaterial* m = m_pool.Get(Handle<GPUMaterial>{ material.index });
 	m->flags = flag;
+}
+
+void Assets::SetTerrainMaterial(const TerrainMaterial& m)
+{
+	m_terrainBuffer = m_device->createBuffer({
+	.size = sizeof(TerrainMaterial),
+	.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+	.allocFlags = 0, .typeSize = sizeof(TerrainMaterial) }, &m);
+}
+
+TerrainLayer Assets::LoadTerrainLayer(const std::string& folder, float tiling)
+{
+	namespace fs = std::filesystem;
+	const fs::path dir = folder;
+
+	const std::string stem = dir.stem().string();
+	const size_t cut = stem.rfind('_');
+	const std::string name = stem.substr(0, cut);
+	const std::string res = stem.substr(cut + 1);
+
+	auto find = [&](const std::string& map) -> std::string
+		{
+			for (const char* ext : { ".jpg", ".png" })
+			{
+				fs::path p = dir / "textures" / (name + "_" + map + "_" + res + ext);
+				if (fs::exists(p)) return p.string();
+			}
+			return {};
+		};
+
+	TerrainLayer layer{ .tiling = tiling };
+
+	const std::string diff = find("diff");
+	if (diff.empty()) throw std::runtime_error("No diffuse map in " + folder);
+	layer.albedo = LoadTexture(diff, TextureType::DIFFUSE).index;
+
+	std::string nor = find("nor_gl");
+	if (nor.empty()) { nor = find("nor_dx"); layer.packing |= kLayerNormalDX; }
+	if (nor.empty()) throw std::runtime_error("No normal map in " + folder);
+	layer.normal = LoadTexture(nor, TextureType::NORMAL).index;
+
+	std::string arm = find("arm");
+	if (arm.empty()) { arm = find("rough"); layer.packing |= kLayerRoughOnly; }
+	if (arm.empty()) throw std::runtime_error("No arm/rough map in " + folder);
+	layer.arm = LoadTexture(arm, TextureType::ROUGHNESS).index;
+
+	std::printf("terrain layer %s: %s, %s normals\n", name.c_str(),
+		(layer.packing & kLayerRoughOnly) ? "rough" : "arm",
+		(layer.packing & kLayerNormalDX) ? "dx" : "gl");
+	return layer;
 }

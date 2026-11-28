@@ -450,6 +450,35 @@ void Renderer::SetEnvironment(uint32_t texture, float maxLod)
 	m_uniforms.envMaxLod = maxLod;
 }
 
+std::vector<GPUInstance> Renderer::SetLocalScatter(std::vector<ScatterAsset> assets, float radius, uint32_t firstSlot)
+{
+	std::vector<GPUInstance> slots;
+	uint32_t cursor = firstSlot;
+
+	for (auto& a : assets)
+	{
+		const uint32_t grid = uint32_t(std::ceil(2.0f * radius / a.spacing));
+		a.firstSlot = cursor; // absolute slot in the main instance buffer
+		a.capacity = grid * grid; // one slot per cell
+		cursor += a.capacity;
+		m_localGrid.push_back(grid);
+
+		// placeholders with the right mesh
+		slots.insert(slots.end(), a.capacity, GPUInstance{ glm::mat4(1.0f), a.mesh, a.material, 0, 0 });
+	}
+
+	BufferDesc desc
+	{
+		.size = sizeof(ScatterAsset) * assets.size(),
+		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+		.allocFlags = 0,
+		.typeSize = sizeof(ScatterAsset)
+	};
+	m_localAssetBuffer = m_device->createBuffer(desc, assets.data());
+	m_localScatter = std::move(assets);
+	return slots;
+}
+
 static constexpr uint32_t kMaxPerAsset = 500'000;
 static uint32_t gridSizeFor(float spacing) { return uint32_t(std::ceil(terrain::kSize / spacing)); }
 
@@ -1374,6 +1403,9 @@ void Renderer::Render()
 	vkResetCommandBuffer(frame.commandBuffer, 0);
 	beginCommandBuffer(frame.commandBuffer); // begin recording commands
 
+	// local scatter update
+	updateLocalScatter(frame.commandBuffer);
+
 	// culling
 	cull(frame.commandBuffer);
 
@@ -1447,6 +1479,7 @@ void Renderer::execute(VkCommandBuffer& cmd, uint32_t imageIndex)
 		.materials = bufferAddress(device, m_assets->GetMaterialBuffer().vk()),
 		.instances = bufferAddress(device, m_assets->GetInstanceBuffer().vk()), // static, all instances
 		.frame = bufferAddress(device, frame.uniformBuffer.vk()),
+		.terrain = bufferAddress(device, m_assets->GetTerrainBuffer().vk()),
 	};
 	
 	// describe which specific resources will implement the descriptor set layout interface
@@ -1624,6 +1657,51 @@ void Renderer::shadowPass(VkCommandBuffer cmd, PushConstants pc)
 	toRead.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 	dep.pImageMemoryBarriers = &toRead;
 	vkCmdPipelineBarrier2(cmd, &dep);
+}
+
+void Renderer::updateLocalScatter(VkCommandBuffer cmd)
+{
+	if (m_localScatter.empty()) return;
+	using namespace terrain;
+	const VkDevice device = m_device->vk();
+
+	// the previous frame's cull + vertex shaders may still be reading these slots
+	memoryBarrier(cmd, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_NONE,
+		VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+
+	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_placementPipeline);
+
+	PlacementPushConstants pc
+	{
+		.heights = bufferAddress(device, m_heightfield.vk()),
+		.assets = bufferAddress(device, m_localAssetBuffer.vk()),
+		.counts = 0, // unused locally
+		.instances = bufferAddress(device, m_assets->GetInstanceBuffer().vk()),
+		.terrainOrigin = { -kSize * 0.5f, -kSize * 0.5f },
+		.triangleSize = kTriangleSize,
+		.verticesPerSide = kVerticesPerSide,
+		.maxHeight = kAmplitude,
+		.localMode = 1,
+	};
+	const glm::vec2 cam(m_uniforms.cameraPos.x, m_uniforms.cameraPos.z);
+	pc.cameraLocal = cam - pc.terrainOrigin;
+
+	for (uint32_t a = 0; a < m_localScatter.size(); ++a)
+	{
+		const uint32_t grid = m_localGrid[a];
+		const glm::ivec2 camCell = glm::ivec2(glm::floor((cam - pc.terrainOrigin) / m_localScatter[a].spacing));
+
+		pc.asset = a;
+		pc.gridSize = grid;
+		pc.cellOrigin = camCell - glm::ivec2(int(grid / 2)); // window centred on the camera
+
+		vkCmdPushConstants(cmd, m_computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+		vkCmdDispatch(cmd, (grid + 7) / 8, (grid + 7) / 8, 1); // local_size 8x8
+	}
+
+	// new instances visible to the cull pass and the vertex shaders
+	memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+		VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
 }
 
 void Renderer::beginCommandBuffer(VkCommandBuffer& cmd)

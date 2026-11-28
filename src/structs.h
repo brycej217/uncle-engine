@@ -39,7 +39,7 @@ struct FrameUniforms
 	float envIntensity = 1.0f;
 	float exposure = 1.0f;
 	glm::mat4 lightViewProj; // for shadowmapping
-	glm::vec3 sunDir = glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f));
+	glm::vec3 sunDir = glm::normalize(glm::vec3(-0.6f, -0.35f, -0.4f));
 	float shadowNormalOffset = 0.3f;
 	glm::vec3 sunColor = glm::vec3(1.0f, 0.95f, 0.85f) * 3.0f; // intensity scale
 	float shadowTexelSize = 1.0f / 4096.0f;
@@ -302,6 +302,15 @@ struct PlacementPushConstants
 	float maxHeight;
 	uint32_t asset;
 	uint32_t gridSize;
-	uint32_t _pad;
+	uint32_t localMode;
+	glm::ivec2 cellOrigin;
+	glm::vec2  cameraLocal;
 };
-static_assert(sizeof(PlacementPushConstants) == 64);
+static_assert(sizeof(PlacementPushConstants) == 80);
+
+constexpr uint32_t kTerrainLayers = 5;
+struct TerrainLayer { uint32_t albedo, normal, arm, packing; float tiling; };
+struct TerrainMaterial { TerrainLayer layers[kTerrainLayers]; };
+
+constexpr uint32_t kLayerRoughOnly = 1u;   // 3rd texture is a roughness map, not ARM
+constexpr uint32_t kLayerNormalDX = 2u;

@@ -39,4 +39,6 @@ private:
 	Scene m_scene;
 
 	void createWindow(uint32_t width, uint32_t height);
+	void scatterAssets(std::vector<ScatterAsset>& scatter);
+	void scatterLocalAssets(std::vector<ScatterAsset>& local);
 };

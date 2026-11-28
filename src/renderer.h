@@ -32,8 +32,9 @@ struct PushConstants
 	VkDeviceAddress instances;
 	VkDeviceAddress frame;
 	VkDeviceAddress visible;
+	VkDeviceAddress terrain;
 };
-static_assert(sizeof(PushConstants) == 40);
+static_assert(sizeof(PushConstants) == 48);
 
 struct CullPushConstants
 {
@@ -72,6 +73,7 @@ public:
 	void CreateDrawBuffers(const std::vector<GPUInstance>& instances);
 	void GenerateTerrain(Handle<GPUMesh> terrainMesh);
 	void SetEnvironment(uint32_t texture, float maxLod);
+	std::vector<GPUInstance> SetLocalScatter(std::vector<ScatterAsset> assets, float radius, uint32_t firstSlot);
 	std::vector<GPUInstance> PlaceAssets(std::vector<ScatterAsset> scatter);
 
 private:
@@ -137,6 +139,11 @@ private:
 
 	Buffer m_heightfield;
 
+	// local scatter
+	std::vector<ScatterAsset> m_localScatter;
+	std::vector<uint32_t> m_localGrid; // cells per side, per asset
+	Buffer m_localAssetBuffer;
+
 	void createPipelineLayout();
 	void createGraphicsPipeline();
 	void createSkyPipeline();
@@ -152,6 +159,8 @@ private:
 	void drawIndirect(VkCommandBuffer cmd, VkPipelineLayout layout, PushConstants pc,
 		const Buffer& draws, const Buffer& visible);
 	void shadowPass(VkCommandBuffer cmd, PushConstants pc);
+
+	void updateLocalScatter(VkCommandBuffer cmd);
 
 	// command buffer recording methods
 	void beginCommandBuffer(VkCommandBuffer& cmd);
