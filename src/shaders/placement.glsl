@@ -14,16 +14,16 @@ struct ScatterAsset
     vec4  heightBand;
     uint  mesh;
     uint  material;
-    uint  firstSlot;     // start of this asset's reserved range in the instance buffer
-    uint  capacity;      // size of reserved range
-    float spacing;       // meters between candidates
+    uint  firstSlot; // start of this asset's reserved range in the instance buffer
+    uint  capacity; // size of reserved range
+    float spacing; // meters between candidates
     float density;
     float scaleMin;
     float scaleMax;
     float alignToNormal; // 0 upright, 1 follows terrain
-    float sink;          // fraction of scale pushed into the ground
+    float sink; // fraction of scale pushed into the ground
     uint  seed;
-    uint  orient;        // 0 = random yaw, 1 = face outward from the slope
+    uint  orient; // unused
 };
 
 layout(buffer_reference, scalar) readonly  buffer Heights     { float        h[]; };
@@ -35,17 +35,17 @@ layout(push_constant, scalar) uniform PlacePushConstants
 {
     Heights     heights;
     Assets      assets;
-    Counters    counts;          // one append counter per asset (global mode only)
+    Counters    counts; // one append counter per asset (global mode only)
     InstancesRW instances;
     vec2        terrainOrigin;
-    float       triangleSize;    // world distance between heightfield vertices
+    float       triangleSize; // world distance between heightfield vertices
     uint        verticesPerSide;
     float       maxHeight;
-    uint        asset;           // which asset this dispatch places
-    uint        gridSize;        // cells per side for this dispatch
-    uint        localMode;       // 0 = whole terrain, once (append); 1 = window around the camera, every frame
-    ivec2       cellOrigin;      // world cell of thread (0,0): {0,0} globally, camera window locally
-    vec2        cameraLocal;     // camera xz relative to terrainOrigin (local mode: edge fade centre)
+    uint        asset; // which asset this dispatch places
+    uint        gridSize; // cells per side for this dispatch
+    uint        localMode; // 0 = whole terrain, once (append); 1 = window around the camera, every frame
+    ivec2       cellOrigin; // world cell of thread (0,0): {0,0} globally, camera window locally
+    vec2        cameraLocal; // camera xz relative to terrainOrigin (local mode: edge fade centre)
 } pc;
 
 uint pcg(uint v)
@@ -58,7 +58,10 @@ uint pcg(uint v)
 float rnd(uint h) { return float(h) * (1.0 / 4294967296.0); }
 
 // 0 below a, ramps to 1 at b, 1 until c, ramps to 0 at d
-float band(float x, vec4 b) { return smoothstep(b.x, b.y, x) * (1.0 - smoothstep(b.z, b.w, x)); }
+float band(float x, vec4 b) 
+{ 
+    return smoothstep(b.x, b.y, x) * (1.0 - smoothstep(b.z, b.w, x)); 
+}
 
 float H(int x, int z)
 {
@@ -68,10 +71,7 @@ float H(int x, int z)
     return pc.heights.h[x * n + z];
 }
 
-// height exactly on the rendered terrain surface. The mesh splits each grid quad into two flat
-// triangles, so interpolate within the triangle the point falls in (bilinear interpolation
-// bulges away from those flat triangles, which makes small objects float or sink).
-// Assumes the quad's diagonal runs from (x+1, z) to (x, z+1): must match terrain::BuildModel.
+// height exactly on the rendered terrain surface, returns gradient at point
 float sampleHeight(vec2 g)
 {
     ivec2 c = ivec2(floor(g));
@@ -83,7 +83,7 @@ float sampleHeight(vec2 g)
     float h11 = H(c.x + 1, c.y + 1);
 
     if (f.x + f.y <= 1.0)
-        return h00 + (h10 - h00) * f.x + (h01 - h00) * f.y;             // triangle (0,0) (1,0) (0,1)
+        return h00 + (h10 - h00) * f.x + (h01 - h00) * f.y;  // triangle (0,0) (1,0) (0,1)
     else
         return h11 + (h01 - h11) * (1.0 - f.x) + (h10 - h11) * (1.0 - f.y); // triangle (1,1) (0,1) (1,0)
 }
@@ -105,23 +105,7 @@ mat4 makeTRS(vec3 pos, vec3 up, float yaw, float s)
     return mat4(vec4(right * s, 0.0), vec4(up * s, 0.0), vec4(forward * s, 0.0), vec4(pos, 1.0));
 }
 
-mat4 FaceOutward(vec3 pos, vec3 n, float jitter, float s, float tilt, float sink)
-{
-    vec3 h = vec3(n.x, 0.0, n.z);
-    h = dot(h, h) > 1e-6 ? normalize(h) : vec3(0, 0, 1);
-    float c = cos(jitter), sn = sin(jitter);
-    h = vec3(c * h.x - sn * h.z, 0.0, sn * h.x + c * h.z); // small random yaw so faces aren't uniform
-
-    vec3 fwd   = normalize(mix(h, n, tilt)); // tilt back toward lying on the slope
-    vec3 right = normalize(cross(vec3(0, 1, 0), fwd));
-    vec3 up    = cross(fwd, right);
-
-    pos -= fwd * sink * s; // push into the hillside
-
-    return mat4(vec4(right * s, 0), vec4(up * s, 0), vec4(fwd * s, 0), vec4(pos, 1));
-}
-
-// local mode: a rejected cell still owns its slot, so mark it empty (culling skips INVALID_MESH)
+// local mode: fill rejected slots with empty instances
 void WriteEmpty(uint slot)
 {
     pc.instances.i[slot] = GPUInstance(mat4(1.0), INVALID_MESH, 0u, 0u, 0u);
@@ -135,24 +119,22 @@ void main()
     ScatterAsset A = pc.assets.a[pc.asset];
     bool localMode = pc.localMode != 0u;
 
-    // local mode: thread (x, y) owns one fixed slot and writes it every frame (instance or empty),
-    // so no counters and no clearing are needed
+    // local mode: thread (x, y) owns one fixed slot and writes it every frame
     uint ownSlot = A.firstSlot + id.y * pc.gridSize + id.x;
 
-    // 1. candidate point. The cell is in world terms, so a cell keeps the same hash (and the same
-    //    rock) as the window slides with the camera
+    // 1. get candidate point
     ivec2 cell = ivec2(id) + pc.cellOrigin;
     if (any(lessThan(cell, ivec2(0)))) { if (localMode) WriteEmpty(ownSlot); return; }
 
     uvec2 c  = uvec2(cell);
     uint  h  = pcg(c.x ^ pcg(c.y ^ pcg(A.seed)));
     vec2 jitter = vec2(rnd(h), rnd(pcg(h)));
-    vec2 local  = (vec2(cell) + 0.1 + 0.8 * jitter) * A.spacing;
+    vec2 local  = (vec2(cell) + 0.1 + 0.8 * jitter) * A.spacing; // jitter point in cell randomly
 
     float terrainSize = float(pc.verticesPerSide - 1u) * pc.triangleSize;
     if (any(greaterThanEqual(local, vec2(terrainSize)))) { if (localMode) WriteEmpty(ownSlot); return; }
 
-    // 2. density from the terrain at this point
+    // 2. density from the terrain based on rules at this point
     vec2  g = local / pc.triangleSize;
     float y = sampleHeight(g);
     vec3  n = normalAt(g);
@@ -164,12 +146,9 @@ void main()
     // 4. scale
     float s = mix(A.scaleMin, A.scaleMax, rnd(pcg(h + 1u)));
 
-    // local mode: hard cut at the radius. No size fade: scaling about the model's pivot also moved
-    // sink and part offsets, so rim instances slid around as the camera moved.
+    // local mode: check if point is too far from camera to render
     if (localMode)
     {
-        // radius stays one cell inside the square window: the window is centred on the camera's
-        // cell, not the camera, so a full half-window circle would poke past it and get cut off
         float r    = (0.5 * float(pc.gridSize) - 1.0) * A.spacing;
         float dist = length(local - pc.cameraLocal);
         if (dist > r) { WriteEmpty(ownSlot); return; }
@@ -192,19 +171,9 @@ void main()
     vec3 ground = vec3(local.x + pc.terrainOrigin.x, y, local.y + pc.terrainOrigin.y); // point on the terrain
 
     mat4 trs;
-    if (A.orient == 1u)
-    {
-        // cliff faces: look downhill, ±17° random yaw, pushed into the hillside along the facing direction
-        float yawJitter = (rnd(pcg(h + 2u)) - 0.5) * 0.6;
-        trs = FaceOutward(ground, n, yawJitter, s, A.alignToNormal, A.sink);
-    }
-    else
-    {
-        // rocks/trees/pebbles: random yaw, partially aligned to the normal, sunk straight down
-        float yaw = 6.2831853 * rnd(pcg(h + 2u));
-        vec3  up  = normalize(mix(vec3(0.0, 1.0, 0.0), n, A.alignToNormal));
-        trs = makeTRS(ground - vec3(0.0, A.sink * s, 0.0), up, yaw, s);
-    }
+    float yaw = 6.2831853 * rnd(pcg(h + 2u));
+    vec3  up  = normalize(mix(vec3(0.0, 1.0, 0.0), n, A.alignToNormal));
+    trs = makeTRS(ground - vec3(0.0, A.sink * s, 0.0), up, yaw, s);
 
     // world = placement * part-local (part offset applied in the placed object's space)
     pc.instances.i[slot] = GPUInstance(trs * A.local, A.mesh, A.material, 0u, 0u);

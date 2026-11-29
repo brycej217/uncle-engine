@@ -31,7 +31,7 @@ layout(push_constant) uniform PushConstants
     float lacunarity;
     float gain;
 
-    // erosion (offset 48)
+    // erosion
     uint  dropletOffset;
     uint  dropletCount;
     uint  seed;
@@ -78,9 +78,9 @@ void main()
 
     Vertex vert;
     vert.position = vec3(px, h, pz);
-    vert.normal   = normalize(vec3(-slopeX, 1.0, -slopeZ));
-    vert.tangent  = vec4(normalize(vec3(1.0, slopeX, 0.0)), -1.0);
-    vert.uv       = vec2(px, pz) / pc.uvWorldSize;
-    vert.color    = vec3(1.0);
+    vert.normal = normalize(vec3(-slopeX, 1.0, -slopeZ));
+    vert.tangent = vec4(normalize(vec3(1.0, slopeX, 0.0)), -1.0);
+    vert.uv = vec2(px, pz) / pc.uvWorldSize;
+    vert.color = vec3(1.0);
     pc.vertices.v[index] = vert;
 }

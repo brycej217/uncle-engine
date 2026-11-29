@@ -88,7 +88,7 @@ void App::Run()
 	instances.insert(instances.end(), placed.begin(), placed.end());
 
 	// append local slots to instance buffer
-	std::vector<GPUInstance> localSlots = m_renderer.SetLocalScatter(local, 1000.0f, uint32_t(instances.size()));
+	std::vector<GPUInstance> localSlots = m_renderer.SetLocalScatter(local, 2000.0f, uint32_t(instances.size()));
 	instances.insert(instances.end(), localSlots.begin(), localSlots.end());
 
 	// create gpu visible instane buffer for rendering
@@ -152,22 +152,22 @@ void App::scatterAssets(std::vector<ScatterAsset>& scatter)
 	ScatterAsset rocksRule
 	{
 		.slopeBand = { 0.10f, 0.20f, 0.70f, 0.85f },
-		.heightBand = { -1.0f, -1.0f, 2.0f, 2.0f },
-		.spacing = 15.0f,
-		.density = 0.3f,
-		.scaleMin = 3.0f,
-		.scaleMax = 8.0f,
+		.heightBand = { -1.0f, -1.0f, 0.5f, 0.7f },
+		.spacing = 30.0f,
+		.density = 0.02f,
+		.scaleMin = 5.0f,
+		.scaleMax = 18.0f,
 		.alignToNormal = 0.8f, // mostly follows the slope
-		.sink = 0.25f,
+		.sink = 0.5f,
 		.seed = 11,
 	};
-	//m_scene.AddScatter(rocks, rocksRule, scatter);
+	m_scene.AddScatter(rocks, rocksRule, scatter);
 
 	Handle<Model> tree = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/tree_small_02_4k/tree_small_02_4k.gltf");
 	ScatterAsset treeRule
 	{
 		.slopeBand = { -1.0f, -1.0f, 0.06f, 0.13f }, // full up to 20, gone by 30
-		.heightBand = { -1.0f, -1.0f, 0.55f, 0.70f }, // thin out from halfway up
+		.heightBand = { -1.0f, -1.0f, 0.55f, 0.56f }, // thin out from halfway up
 		.spacing = 15.0f,
 		.density = 0.02f,
 		.scaleMin = 12.0f,
@@ -182,7 +182,7 @@ void App::scatterAssets(std::vector<ScatterAsset>& scatter)
 	ScatterAsset trunkRule
 	{
 		.slopeBand = { -1.0f, -1.0f, 0.06f, 0.13f }, // full up to 20, gone by 30
-		.heightBand = { -1.0f, -1.0f, 0.55f, 0.70f },
+		.heightBand = { -1.0f, -1.0f, 0.55f, 0.6f },
 		.spacing = 15.0f,
 		.density = 0.03f,
 		.scaleMin = 5.0f,
@@ -196,16 +196,16 @@ void App::scatterAssets(std::vector<ScatterAsset>& scatter)
 
 void App::scatterLocalAssets(std::vector<ScatterAsset>& local)
 {
-	//Handle<Model> pebbles = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/pebbles.glb");
+	//Handle<Model> pebbles = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/terrain_local/pebble1.glb");
 	//ScatterAsset pebbleRule
 	//{
 	//	.slopeBand = { -1.0f, -1.0f, 0.50f, 0.70f },  // anywhere but cliffs
 	//	.heightBand = { -1.0f, -1.0f, 2.0f, 2.0f },
-	//	.spacing = 0.8f,
-	//	.density = 0.5f,
-	//	.scaleMin = 0.5f,                         // depends on the mesh's own size
-	//	.scaleMax = 1.5f,
-	//	.alignToNormal = 1.0f,                         // lie flat on the ground
+	//	.spacing = 4.0f,
+	//	.density = 0.2f,
+	//	.scaleMin = 0.5f,
+	//	.scaleMax = 0.8f,
+	//	.alignToNormal = 1.0f, // lie flat on the ground
 	//	.sink = 0.2f,
 	//	.seed = 101,
 	//};
@@ -216,8 +216,8 @@ void App::scatterLocalAssets(std::vector<ScatterAsset>& local)
 	{
 		.slopeBand = { -1.0f, -1.0f, 0.15f, 0.25f },  // gentle slopes only
 		.heightBand = { -1.0f, -1.0f, 0.35f, 0.45f },  // roughly where the grass texture layer is
-		.spacing = 3.6f,
-		.density = 0.2f,
+		.spacing = 3.0f,
+		.density = 0.5f,
 		.scaleMin = 1.8f,
 		.scaleMax = 3.8f,
 		.alignToNormal = 0.3f,

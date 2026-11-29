@@ -12,14 +12,14 @@ layout(location = 5) flat out uint outMaterial; // flat: one value per triangle,
 void main()
 {
     // gl_InstanceIndex = firstInstance from vkCmdDrawIndexed
-    uint instanceId = pc.visible.i[gl_InstanceIndex];
+    uint instanceId = pc.visible.i[gl_InstanceIndex]; // pointer to actual visible instance from instance buffer
     GPUInstance instance = pc.instances.i[instanceId];
     GPUMesh mesh = pc.meshes.m[instance.mesh];
     Vertex v = mesh.vertexBuffer.v[gl_VertexIndex];
 
     vec4 worldPos = instance.transform * vec4(v.position, 1.0);
 
-    // inverse-transpose keeps normals perpendicular under non-uniform scale
+    // inverse-transpos
     mat3 model = mat3(instance.transform);
     mat3 normalMatrix = transpose(inverse(model));
 

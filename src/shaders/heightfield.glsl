@@ -31,12 +31,12 @@ layout(push_constant) uniform PushConstants
     float lacunarity;
     float gain;
 
-    // erosion (offset 48)
-    uint  dropletOffset;
-    uint  dropletCount;
-    uint  seed;
-    int   lifetime;
-    int   brushRadius;
+    // erosion
+    uint dropletOffset;
+    uint dropletCount;
+    uint seed;
+    int lifetime;
+    int brushRadius;
     float inertia;
     float capacityFactor;
     float minCapacity;
@@ -93,9 +93,9 @@ float ridged(vec2 p)
     for (int i = 0; i < pc.octaves; ++i)
     {
         vec2 offset = vec2(17.3, 31.7) * float(i);
-        float n = max(0.0, 1.0 - abs(perlin(p * frequency + offset) * 1.4)); // ~[0,1], peaks at noise zero-crossings
-        n *= n;                      // sharpen the crease into a ridge
-        n *= weight;                 // later octaves only show up on existing ridges
+        float n = max(0.0, 1.0 - abs(perlin(p * frequency + offset) * 1.4)); // [0,1]
+        n *= n; // sharpen the crease into a ridge
+        n *= weight; // later octaves only show up on existing ridges
         weight = clamp(n * 2.0, 0.0, 1.0);
 
         sum += n * amplitude;
@@ -107,10 +107,10 @@ float ridged(vec2 p)
 
 float height(vec2 xz)
 {
-    vec2  p    = xz * pc.noiseScale;
-    float n    = ridged(p); 
+    vec2 p = xz * pc.noiseScale;
+    float n = ridged(p); 
     float mask = perlin(p * 0.35 + vec2(91.7, 57.3)) * 0.5 + 0.5; 
-    mask       = smoothstep(0.35, 0.75, mask);
+    mask = smoothstep(0.35, 0.75, mask);
     return (0.08 + 0.92 * mask) * n * pc.amplitude;
 }
 

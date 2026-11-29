@@ -61,7 +61,7 @@ void Renderer::Update(Camera* camera, float deltaTime)
 	float aspectRatio = static_cast<float>(extent.width) / static_cast<float>(extent.height);
 
 	m_uniforms.view = camera->GetViewMatrix();
-	m_uniforms.proj = camera->GetProjectionMatrix(aspectRatio, 0.1f, 10000.0f);
+	m_uniforms.proj = camera->GetProjectionMatrix(aspectRatio, 0.1f, 15000.0f);
 	m_uniforms.cameraPos = camera->GetPosition();
 	m_uniforms.time = m_currentFrame; // TODO fix
 
@@ -288,10 +288,10 @@ void Renderer::CreateDrawBuffers(const std::vector<GPUInstance>& instances)
 				.vertexOffset = 0,
 				.firstInstance = offset // start of area in instance buffer corresponding to this level's static range 
 			};
-			offset += perMesh[m];
+			offset += perMesh[m]; // each level gets the same allocated static range based on number of instances that reference it
 		}
 	}
-	const uint32_t visibleCount = offset;
+	const uint32_t visibleCount = offset; // visible count = numMeshes * levelsPerMesh
 
 	// create template to be copied into frame draws
 	BufferDesc drawTemplateDesc

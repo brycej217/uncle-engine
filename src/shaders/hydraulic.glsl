@@ -3,9 +3,9 @@
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_EXT_shader_atomic_float : require
 
-// Particle (droplet) hydraulic erosion
+// hydraulic erosion
 // 1 thread = 1 droplet; each thread runs the droplet's whole lifetime in a loop.
-// Droplets write the shared heightfield concurrently -> float atomics.
+// Droplets write the shared heightfield concurrently via float atomics.
 
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
@@ -21,7 +21,6 @@ struct Vertex
 layout(buffer_reference, scalar) buffer VertexBuffer { Vertex v[]; };
 layout(buffer_reference, scalar) buffer HeightBuffer { float h[]; };
 
-// first 48 bytes identical to generate/build shaders; erosion params follow
 layout(push_constant) uniform PushConstants
 {
     VertexBuffer vertices;
@@ -35,24 +34,22 @@ layout(push_constant) uniform PushConstants
     float lacunarity;
     float gain;
 
-    // erosion (offset 48)
-    uint  dropletOffset;    // index of first droplet in this dispatch (changes per batch)
-    uint  dropletCount;     // droplets in this dispatch
-    uint  seed;
-    int   lifetime;         // max steps per droplet
-    int   brushRadius;      // erosion radius in cells
-    float inertia;          // 0 = always straight downhill, 1 = never turns
-    float capacityFactor;   // how much sediment water can carry
-    float minCapacity;      // capacity floor so droplets on flat ground still erode a little
-    float erodeSpeed;       // fraction of free capacity eroded per step
-    float depositSpeed;     // fraction of excess sediment deposited per step
-    float evaporateSpeed;   // fraction of water lost per step
+    // erosion
+    uint dropletOffset; // index of first droplet in this dispatch (changes per batch)
+    uint dropletCount; // droplets in this dispatch
+    uint seed;
+    int lifetime; // max steps per droplet
+    int brushRadius; // erosion radius in cells
+    float inertia; // 0 = always straight downhill, 1 = never turns
+    float capacityFactor; // how much sediment water can carry
+    float minCapacity; // capacity floor so droplets on flat ground still erode a little
+    float erodeSpeed; // fraction of free capacity eroded per step
+    float depositSpeed; // fraction of excess sediment deposited per step
+    float evaporateSpeed; // fraction of water lost per step
     float gravity;
     float initialWater;
     float initialSpeed;
 } pc;
-
-// ---- helpers ----
 
 uint pcg(uint v)
 {
@@ -69,7 +66,7 @@ float rand01(inout uint state)
 
 uint idx(ivec2 p)
 {
-    return uint(p.x) * pc.verticesPerSide + uint(p.y);   // x-major, same as generate/build
+    return uint(p.x) * pc.verticesPerSide + uint(p.y); // x-major, same as generate/build
 }
 
 float H(ivec2 p)
@@ -77,7 +74,7 @@ float H(ivec2 p)
     return pc.heights.h[idx(p)];
 }
 
-// bilinear height + gradient at continuous grid position (requires 0 <= pos < N-1)
+// gradient at continuous grid position
 // returns (dh/dx, dh/dz, height), gradient in world height units per cell
 vec3 heightAndGradient(vec2 pos)
 {
@@ -100,7 +97,7 @@ void addHeight(ivec2 p, float delta)
     atomicAdd(pc.heights.h[idx(p)], delta);
 }
 
-// spread amount over a cone-shaped brush of radius r cells (weights sum to 1)
+// spread amount over a cone-shaped brush of radius r cells
 void splat(ivec2 center, float amount, int r, float weightSum)
 {
     int n = int(pc.verticesPerSide);
@@ -125,7 +122,7 @@ void main()
 
     uint  droplet = pc.dropletOffset + local;
     uint  rng = pcg(droplet ^ pcg(pc.seed));
-    float maxCoord = float(pc.verticesPerSide - 1u);   // bilinear needs c+1 in range
+    float maxCoord = float(pc.verticesPerSide - 1u);
 
     // spawn at random position
     vec2  pos = vec2(rand01(rng), rand01(rng)) * (maxCoord - 1.0);
@@ -134,7 +131,7 @@ void main()
     float water = pc.initialWater;
     float sediment = 0.0;
 
-    // brush weight normalization (cone falloff, same for every step)
+    // brush weight normalization
     int   r = pc.brushRadius;
     float weightSum = 0.0;
     for (int bx = -r; bx <= r; ++bx)
@@ -146,51 +143,48 @@ void main()
         ivec2 node = ivec2(pos);
         vec3  hg = heightAndGradient(pos);
 
-        // steer: blend previous direction with downhill direction
+        // blend previous direction with downhill direction
         float gLen = length(hg.xy);
         vec2 downhill = gLen > 1e-8 ? -hg.xy / gLen : vec2(0.0);
         dir = mix(downhill, dir, pc.inertia);
         float dLen = length(dir);
-        if (dLen < 1e-8) break;                       // perfectly flat and no momentum
+        if (dLen < 1e-8) break;  // perfectly flat and no momentum
         dir /= dLen;
 
-        // move one cell; die if leaving the map
+        // move one cell
         vec2 newPos = pos + dir;
         if (newPos.x < 0.0 || newPos.y < 0.0 || newPos.x >= maxCoord || newPos.y >= maxCoord) break;
 
         float newHeight = heightAndGradient(newPos).z;
-        float dh = newHeight - hg.z;                  // < 0 going downhill (world units)
+        float dh = newHeight - hg.z; // < 0 going downhill
 
-        // moving uphill = droplet is sitting in a pit: fill part of it, then the droplet dies
-        // (letting it continue makes it oscillate across the pit forever: no friction -> no energy loss)
+        // if moving uphill splat
         if (dh > 0.0)
         {
             splat(node, min(dh * 0.5, sediment), r, weightSum);
             break;
         }
 
-        // carrying capacity: faster, wetter, steeper -> carries more
-        float slope = -dh / pc.triangleSize;          // rise/run, resolution independent
+        // carrying capacity: faster, wetter, steeper carries more
+        float slope = -dh / pc.triangleSize; // rise/run in world units
         float capacity = max(slope * speed * water * pc.capacityFactor, pc.minCapacity);
 
         if (sediment > capacity)
         {
-            // too much sediment for current flow: drop a fraction of the excess
+            // drop a fraction of the excess
             float deposit = (sediment - capacity) * pc.depositSpeed;
             sediment -= deposit;
             splat(node, deposit, r, weightSum);
         }
         else
         {
-            // erode, but only a fraction of the local height drop: thousands of droplets in flight
-            // read the same (stale) heights, so each must take a small bite or together they overshoot
-            // -> deeper pit -> bigger dh -> bigger bite -> runaway to +/- infinity
+            // erode
             float erode = min((capacity - sediment) * pc.erodeSpeed, -dh * kMaxStepFraction);
             splat(node, -erode, r, weightSum);
             sediment += erode;
         }
 
-        // downhill (dh < 0) speeds up, uphill slows down
+        // downhill speeds up, uphill slows down
         speed = sqrt(max(0.0, speed * speed - dh * pc.gravity));
         water *= (1.0 - pc.evaporateSpeed);
         pos = newPos;

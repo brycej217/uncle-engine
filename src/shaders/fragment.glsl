@@ -13,48 +13,27 @@ layout(location = 5) flat in uint inMaterial;
 
 layout(location = 0) out vec4 outColor;
 
-// ============================================================================
-// terrain
-// ============================================================================
+// bindless fetch
+vec4 SampleTexture(uint index, vec2 uv)
+{
+    return texture(textures[nonuniformEXT(index)], uv);
+}
 
 const float TERRAIN_MAX_HEIGHT = 1200.0; // match kAmplitude
-const float BLEND_DEPTH        = 0.2;    // how far "taller" layers poke through at transitions
-const float NORMAL_STRENGTH    = 1.5;    // >1 exaggerates terrain normal maps
-const float ANTI_TILE_SCALE    = 0.25;   // how fast the random offsets change (per texture repeat)
+const float UV_WORLD_SIZE = 6.0;   // metres per 1.0 of the terrain mesh's uv: MUST match terrain::kUvWorldSize
 
 // layer slots in pc.terrain (order must match TerrainMaterial on the C++ side)
 const uint SAND = 0u, GRASS = 1u, DIRT = 2u, ROCK = 3u, SNOW = 4u, LAYERS = 5u;
 
-struct Surface
-{
-    vec3  albedo;
-    vec3  normal;    // world space
-    float roughness;
-    float ao;
-    float height;    // used only for height blending
-};
-
-float Hash12(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-
-float ValueNoise(vec2 p)
-{
-    vec2 i = floor(p), f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(Hash12(i), Hash12(i + vec2(1, 0)), u.x),
-               mix(Hash12(i + vec2(0, 1)), Hash12(i + vec2(1, 1)), u.x), u.y);
-}
-
-// which layers belong here: one weight per layer from altitude, slope and noise
+// which layers belong here: one weight per layer from altitude and slope (weights sum to 1)
 void TerrainWeights(vec3 p, vec3 geoN, out float w[5])
 {
-    float h = clamp(p.y / TERRAIN_MAX_HEIGHT, 0.0, 1.0); // 0 = valley floor, 1 = peak
-    float n = ValueNoise(p.xz * 0.01) * 0.66 + ValueNoise(p.xz * 0.05) * 0.34;
-    h += (n - 0.5) * 0.08;                               // wobble band edges
-    float slope = 1.0 - geoN.y;                          // same measure as placement
+    float h     = clamp(p.y / TERRAIN_MAX_HEIGHT, 0.0, 1.0); // 0 = valley floor, 1 = peak
+    float slope = 1.0 - geoN.y;                              // 0 = flat, 1 = vertical
 
-    float rock = max(smoothstep(0.25, 0.45, slope),      // cliffs at any height
-                     smoothstep(0.45, 0.60, h));         // bare rock high up
-    float soft = 1.0 - rock;                             // what's left for the soft layers
+    float rock = max(smoothstep(0.25, 0.45, slope),          // cliffs at any height
+                     smoothstep(0.45, 0.60, h));             // bare rock high up
+    float soft = 1.0 - rock;                                 // what's left for the soft layers
 
     w[SAND]  = (1.0 - smoothstep(0.02, 0.06, h)) * soft;
     w[GRASS] = smoothstep(0.02, 0.06, h) * (1.0 - smoothstep(0.30, 0.40, h)) * soft;
@@ -67,173 +46,25 @@ void TerrainWeights(vec3 p, vec3 geoN, out float w[5])
     w[SNOW] = snow;
 }
 
-// explicit gradients: layers are skipped per pixel, so implicit derivatives would be unreliable
-vec4 SampleGrad(uint tex, vec2 uv, vec2 gx, vec2 gy)
+// one terrain layer at the mesh's uv
+void SampleLayer(TerrainLayer L, vec2 uv, out vec3 albedo, out vec2 bump, out float rough, out float ao)
 {
-    return textureGrad(textures[nonuniformEXT(tex)], uv, gx, gy);
-}
+    uv *= UV_WORLD_SIZE / L.tiling;                          // mesh uv -> this layer's repeats
 
-// ---- anti-tiling (Inigo Quilez's "texture repetition", offset variant) ----
-// Each region of the ground reads the texture at a different random offset; a low-frequency
-// noise picks the offset and cross-fades between neighbouring choices. Offsets only shift the
-// texture (no rotation), so normal maps stay valid. Costs two lookups instead of one.
-struct Proj
-{
-    vec2  uv, gx, gy; // projected uv and its screen-space gradients
-    vec2  offA, offB; // the two random offsets being blended
-    float t;          // blend between them
-};
+    albedo = SampleTexture(L.albedo, uv).rgb;
 
-Proj MakeProj(vec2 uv, vec2 gx, vec2 gy)
-{
-    Proj P;
-    P.uv = mod(uv, 256.0); // wrap: world-space uvs reach the thousands over 30 km, where float precision
-                           // is coarser than a texel. 256 is a whole number of repeats, so no seam.
-    P.gx = gx; P.gy = gy;
+    bump = SampleTexture(L.normal, uv).xy * 2.0 - 1.0;       // tangent-space tilt
+    if ((L.packing & LAYER_NORMAL_DX) != 0u) bump.y = -bump.y;
 
-    float k = ValueNoise(uv * ANTI_TILE_SCALE) * 8.0; // 8 offset choices, changing slowly across the ground
-    float i = floor(k);
-    P.offA = sin(vec2(3.0, 7.0) * i);                 // pseudo-random offset per choice
-    P.offB = sin(vec2(3.0, 7.0) * (i + 1.0));
-    P.t    = smoothstep(0.2, 0.8, fract(k));          // narrow cross-fade: less ghosting
-    return P;
-}
-
-vec4 Fetch(uint tex, Proj P)
-{
-    return mix(SampleGrad(tex, P.uv + P.offA, P.gx, P.gy),
-               SampleGrad(tex, P.uv + P.offB, P.gx, P.gy), P.t);
-}
-
-// roughness / ao / height from the layer's 3rd texture (ARM or roughness-only)
-void UnpackLayer(TerrainLayer L, vec3 albedo, vec3 t, out float rough, out float ao, out float height)
-{
-    if ((L.packing & LAYER_ROUGH_ONLY) != 0u)
-    {
-        rough  = t.r;                                       // grayscale: any channel
-        ao     = 1.0;                                       // no AO available
-        height = dot(albedo, vec3(0.2126, 0.7152, 0.0722)); // brightness as the height stand-in
-    }
-    else
-    {
-        rough  = t.g;                                       // ARM: R = AO, G = roughness
-        ao     = t.r;
-        height = t.r;                                       // AO doubles as a height proxy
-    }
-}
-
-vec2 DecodeNormal(TerrainLayer L, vec4 n)
-{
-    vec2 xy = n.xy * 2.0 - 1.0;
-    if ((L.packing & LAYER_NORMAL_DX) != 0u) xy.y = -xy.y;  // DirectX: green points the other way
-    return xy * NORMAL_STRENGTH;
-}
-
-// flat layers: projected straight down (world xz)
-Surface SampleTop(TerrainLayer L, vec3 p, vec3 N, vec3 dx, vec3 dy)
-{
-    float t = 1.0 / L.tiling;
-    Proj  P = MakeProj(p.xz * t, dx.xz * t, dy.xz * t); // one offset choice shared by all three maps
-
-    Surface s;
-    s.albedo = Fetch(L.albedo, P).rgb;
-    vec3 tex = Fetch(L.arm,    P).rgb;
-    vec2 tn  = DecodeNormal(L, Fetch(L.normal, P));
-    s.normal = normalize(vec3(tn.x + N.x, N.y, tn.y + N.z)); // tangent bumps added onto the terrain normal
-    UnpackLayer(L, s.albedo, tex, s.roughness, s.ao, s.height);
-    return s;
-}
-
-// rock: projected along all three axes, weighted by how much the surface faces each one
-Surface SampleTriplanar(TerrainLayer L, vec3 p, vec3 N, vec3 dx, vec3 dy)
-{
-    vec3 bw = pow(abs(N), vec3(4.0));
-    bw /= bw.x + bw.y + bw.z;
-    float t = 1.0 / L.tiling;
-
-    Proj PX = MakeProj(p.zy * t, dx.zy * t, dy.zy * t);
-    Proj PY = MakeProj(p.xz * t, dx.xz * t, dy.xz * t);
-    Proj PZ = MakeProj(p.xy * t, dx.xy * t, dy.xy * t);
-
-    Surface s;
-    s.albedo = Fetch(L.albedo, PX).rgb * bw.x
-             + Fetch(L.albedo, PY).rgb * bw.y
-             + Fetch(L.albedo, PZ).rgb * bw.z;
-
-    vec3 tex = Fetch(L.arm, PX).rgb * bw.x
-             + Fetch(L.arm, PY).rgb * bw.y
-             + Fetch(L.arm, PZ).rgb * bw.z;
-
-    vec2 nX = DecodeNormal(L, Fetch(L.normal, PX));
-    vec2 nY = DecodeNormal(L, Fetch(L.normal, PY));
-    vec2 nZ = DecodeNormal(L, Fetch(L.normal, PZ));
-
-    // each projection's bumps added to the normal in that projection's plane, then swizzled back to world
-    vec3 tX = vec3(nX + N.zy, N.x);
-    vec3 tY = vec3(nY + N.xz, N.y);
-    vec3 tZ = vec3(nZ + N.xy, N.z);
-    s.normal = normalize(tX.zyx * bw.x + tY.xzy * bw.y + tZ.xyz * bw.z);
-
-    UnpackLayer(L, s.albedo, tex, s.roughness, s.ao, s.height);
-    return s;
-}
-
-Surface SampleTerrain(vec3 p, vec3 geoN)
-{
-    vec3 dx = dFdx(p), dy = dFdy(p); // taken once, outside any per-pixel branch
-
-    float w[5];
-    TerrainWeights(p, geoN, w);
-
-    // sample only the layers that contribute here
-    Surface s[5];
-    float ma = 0.0;
-    for (uint i = 0u; i < LAYERS; ++i)
-    {
-        if (w[i] < 0.01) { w[i] = 0.0; continue; }
-
-        TerrainLayer L = pc.terrain.l[i];
-        if (i == ROCK) s[i] = SampleTriplanar(L, p, geoN, dx, dy);
-        else           s[i] = SampleTop(L, p, geoN, dx, dy);
-
-        ma = max(ma, s[i].height + w[i]);
-    }
-
-    // height blend: near a transition, the locally taller layer wins
-    float b[5];
-    float total = 0.0;
-    for (uint i = 0u; i < LAYERS; ++i)
-    {
-        b[i] = (w[i] > 0.0) ? max(s[i].height + w[i] - ma + BLEND_DEPTH, 0.0) : 0.0;
-        total += b[i];
-    }
-
-    Surface o = Surface(vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
-    for (uint i = 0u; i < LAYERS; ++i)
-    {
-        if (b[i] == 0.0) continue;
-        float k = b[i] / total;
-        o.albedo    += s[i].albedo    * k;
-        o.normal    += s[i].normal    * k;
-        o.roughness += s[i].roughness * k;
-        o.ao        += s[i].ao        * k;
-    }
-    o.normal = normalize(o.normal);
-
-    // large-scale brightness variation: hides texture repetition from a distance
-    o.albedo *= mix(0.8, 1.2, ValueNoise(p.xz * 0.004));
-    return o;
+    vec3 t = SampleTexture(L.arm, uv).rgb;                   // ARM (R = ao, G = rough) or roughness-only
+    bool roughOnly = (L.packing & LAYER_ROUGH_ONLY) != 0u;
+    rough = roughOnly ? t.r : t.g;
+    ao    = roughOnly ? 1.0 : t.r;
 }
 
 // ============================================================================
 // lighting
 // ============================================================================
-
-// bindless fetch
-vec4 SampleTexture(uint index, vec2 uv)
-{
-    return texture(textures[nonuniformEXT(index)], uv);
-}
 
 // D: distribution of microfacets aligned with the half vector H
 float DistributionGGX(float NdotH, float roughness)
@@ -323,8 +154,7 @@ vec3 CalculateLight(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 baseColor, float
 }
 
 // Specular anti-aliasing (Tokuyoshi & Kaplanyan; Filament's "normal filtering"): where the normal
-// changes quickly across a pixel (bumpy normal maps, distant detail), widen the highlight so tiny
-// sun reflections don't flicker or blow out to white
+// changes quickly across a pixel, widen the highlight so tiny sun reflections don't flicker
 float SpecularAntiAlias(vec3 N, float roughness)
 {
     vec3  du       = dFdx(N), dv = dFdy(N);
@@ -334,13 +164,15 @@ float SpecularAntiAlias(vec3 N, float roughness)
     return sqrt(sqrt(clamp(a * a + kernel, 0.0, 1.0)));     // back to perceptual
 }
 
-// ============================================================================
-// main
-// ============================================================================
+const float FOG_DENSITY = 0.00003;   // per metre: higher = thicker haze
 
-// 0 = off, 1 = albedo, 2 = normal, 3 = roughness, 4 = ao,
-// 5 = terrain layer weights (sand yellow, grass green, dirt blue, rock red, snow white)
-const int DEBUG_VIEW = 0;
+vec3 ApplyFog(vec3 color, vec3 worldPos)
+{
+    vec3  d   = worldPos - pc.frame.cameraPos;
+    float fog = 1.0 - exp(-length(d) * FOG_DENSITY);                   // 0 up close → 1 far away
+    vec3  sky = SampleEnvironment(vec3(d.x, max(d.y, 0.0), d.z), 4.0); // blurred sky colour in that direction
+    return mix(color, sky, fog);
+}
 
 void main()
 {
@@ -355,21 +187,30 @@ void main()
 
     if ((material.flags & MATERIAL_TERRAIN) != 0u)
     {
-        // terrain: layered textures, height-blended
-        Surface t = SampleTerrain(inWorldPos, geoN);
-        baseColor = vec4(t.albedo, 1.0);
-        roughness = max(t.roughness, 0.3); // natural ground is never mirror-like
-        ao        = t.ao;
-        N         = t.normal;
+        // terrain: every layer sampled with the mesh uv, blended by its weight
+        float w[5];
+        TerrainWeights(inWorldPos, geoN, w);
 
-        if (DEBUG_VIEW == 5)
+        vec3 albedo = vec3(0.0);
+        vec2 bump   = vec2(0.0);
+        roughness = 0.0;
+        ao        = 0.0;
+
+        for (uint i = 0u; i < LAYERS; ++i)
         {
-            float w[5];
-            TerrainWeights(inWorldPos, geoN, w);
-            outColor = vec4(w[SAND] * vec3(1, 1, 0) + w[GRASS] * vec3(0, 1, 0) + w[DIRT] * vec3(0, 0, 1)
-                          + w[ROCK] * vec3(1, 0, 0) + w[SNOW] * vec3(1), 1.0);
-            return;
+            vec3 a; vec2 b; float r, o;
+            SampleLayer(pc.terrain.l[i], inUv, a, b, r, o);
+            if (i == GRASS) a *= vec3(0.55, 0.65, 0.35); // darker, richer green
+
+            albedo    += a * w[i];
+            bump      += b * w[i];
+            roughness += r * w[i];
+            ao        += o * w[i];
         }
+
+        baseColor = vec4(albedo, 1.0);
+        roughness = max(roughness, 0.3);                            // natural ground is never mirror-like
+        N = normalize(vec3(bump.x + geoN.x, geoN.y, bump.y + geoN.z)); // uv runs along world x/z
     }
     else
     {
@@ -400,19 +241,10 @@ void main()
 
     roughness = max(SpecularAntiAlias(N, roughness), 0.04);
 
-    // debug views: show one input directly, skipping lighting
-    if (DEBUG_VIEW == 1) { outColor = vec4(baseColor.rgb, 1.0);  return; }
-    if (DEBUG_VIEW == 2) { outColor = vec4(N * 0.5 + 0.5, 1.0); return; }
-    if (DEBUG_VIEW == 3) { outColor = vec4(vec3(roughness), 1.0); return; }
-    if (DEBUG_VIEW == 4) { outColor = vec4(vec3(ao), 1.0);        return; }
-
     vec3 V  = normalize(pc.frame.cameraPos - inWorldPos);
     vec3 F0 = mix(vec3(0.04), baseColor.rgb, metallic); // dielectrics 4%, metals tint by base color
 
     vec3 Lo = vec3(0.0);
-
-    // (removed: 6 placeholder point lights at (0, 0..5, 0). With inverse-square falloff they blew
-    //  everything near the world origin out to white. Bring lights back with a proper light buffer.)
 
     // directional sun (shadowed)
     {
@@ -420,7 +252,7 @@ void main()
         float shadow = SunShadow(inWorldPos, geoN, L);
 
         // micro-shadowing (Chan, "Material Advances in Call of Duty: WWII"): AO also blocks direct
-        // light in crevices facing away from the sun, which is what makes texture detail read as depth
+        // light in crevices facing away from the sun
         float NdotL = abs(dot(N, L));
         shadow *= clamp(NdotL + 2.0 * ao * ao - 1.0, 0.0, 1.0);
         Lo += shadow * CalculateLight(N, V, L, pc.frame.sunColor, baseColor.rgb, roughness, metallic, F0);
@@ -436,12 +268,15 @@ void main()
     vec3 irradiance = SampleEnvironment(N, max(pc.frame.envMaxLod - 1.0, 0.0));
     vec3 diffuseIBL = kdIBL * irradiance * baseColor.rgb;
 
-    vec3 prefiltered = min(SampleEnvironment(R, roughness * pc.frame.envMaxLod), vec3(64.0)); // the sun in the HDR is huge: clamp fireflies
+    vec3 prefiltered = min(SampleEnvironment(R, roughness * pc.frame.envMaxLod), vec3(64.0)); // clamp sun fireflies
     vec2 envBRDF     = EnvBRDFApprox(roughness, NdotV);
     vec3 specularIBL = prefiltered * (F0 * envBRDF.x + envBRDF.y);
 
     // ambient light is blocked in crevices; direct sun is handled by the shadow map
     vec3 color = (diffuseIBL + specularIBL) * ao + Lo;
+
+    // haze over distance (in HDR, before tonemapping)
+    color = ApplyFog(color, inWorldPos);
 
     // tonemapping
     color = ToneMapACES(color * pc.frame.exposure);

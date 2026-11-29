@@ -16,7 +16,7 @@ namespace terrain
     inline constexpr float kMountainWidth = 3300.0f;
     inline constexpr float kNoiseScale = 1.0f / kMountainWidth;
     inline constexpr float kAmplitude = kMountainWidth * 0.36f;
-    inline constexpr float kUvWorldSize = 15.0f;
+    inline constexpr float kUvWorldSize = 6.0f;
     inline constexpr int32_t kOctaves = 8;
     inline constexpr float kLacunarity = 2.0f;
     inline constexpr float kGain = 0.5f;

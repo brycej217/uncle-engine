@@ -349,6 +349,7 @@ TerrainLayer Assets::LoadTerrainLayer(const std::string& folder, float tiling)
 	const std::string name = stem.substr(0, cut);
 	const std::string res = stem.substr(cut + 1);
 
+	// first existing textures/<name>_<map>_<res>.<jpg|png>, or empty
 	auto find = [&](const std::string& map) -> std::string
 		{
 			for (const char* ext : { ".jpg", ".png" })

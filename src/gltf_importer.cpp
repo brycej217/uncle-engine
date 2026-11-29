@@ -252,5 +252,6 @@ ImportedTexture GLTFImporter::ExtractTexture(const tinygltf::Model& model, const
         if (comps <= 2) { d[0] = d[1] = d[2] = src(px, 0); d[3] = comps == 2 ? src(px, 1) : 255; }
         else { d[0] = src(px, 0); d[1] = src(px, 1); d[2] = src(px, 2); d[3] = comps == 4 ? src(px, 3) : 255; }
     }
+
     return out;
 }
