@@ -1,6 +1,8 @@
 #include <GLFW/glfw3.h>
 
 #include <chrono>
+#include <cstdio>
+#include <string>
 #include <vector>
 
 #include "app.h"
@@ -8,9 +10,12 @@
 #include "config.h"
 #include "terrain.h"
 
-/*
-* Initialize app
-*/
+namespace
+{
+	const std::string kAssetRoot = "C:/Users/bryce/OneDrive/Desktop/Assets/";
+}
+
+
 void App::Init()
 {
 	createWindow(WINDOW_WIDTH, WINDOW_HEIGHT);
@@ -22,120 +27,31 @@ void App::Init()
 	m_renderer.Init(m_window, &m_instance, &m_device, &m_assets);
 }
 
-/*
-* Main engine loop runs until glfw determines window closing event
-*/
+
 void App::Run()
 {
-	auto previousTime = std::chrono::steady_clock::now();
-
-	// fps tracking accumulators
-	float fpsAccumulator = 0.0f; // seconds elapsed since last title update
-	uint32_t frameCount = 0;
-
-	// load assets and create gpu resources
 	std::vector<GPUInstance> instances;
-	for (auto& path : config::assetPaths)
-	{
-		// load asset and spawn using handle
-		Handle<Model> handle = m_assets.Load(path);
-		m_scene.Spawn(handle, glm::mat4x4{ 1.0f }, instances);
-	}
-	Handle<Model> terrain = m_assets.Register("terrain", terrain::BuildModel(), false);
 
-	Handle<GPUMesh> terrainMesh{ m_assets.Get(terrain)->parts[0].mesh };
-	Handle<GPUMaterial> terrainMaterial{ m_assets.Get(terrain)->parts[0].material };
-	{
-		using namespace terrain;
-		const glm::vec3 halfExtent{ kSize * 0.5f, kAmplitude * 0.5f, kSize * 0.5f };
-		m_assets.SetMeshBounds(terrainMesh, halfExtent, glm::length(halfExtent) * 1.05f);
-	}
-	m_assets.SetMaterialFlag(terrainMaterial, MATERIAL_TERRAIN);
+	// 1. load (anything that adds meshes, materials, etc must happen before gpu upload)
+	loadSceneAssets(instances);
+	Handle<Model> terrain = loadTerrain();
+	std::vector<ScatterAsset> scatter = loadScatterRules();
+	loadEnvironment();
+	loadTerrainMaterial();
 
-	// place scattered assets
-	std::vector<ScatterAsset> scatter;
-	scatterAssets(scatter);
-
-	// scatter local assets
-	std::vector<ScatterAsset> local;
-	scatterLocalAssets(local);
-
-	// environment mapping
-	Handle<GPUTexture> env = m_assets.LoadEnvironment("C:/Users/bryce/OneDrive/Desktop/Assets/sky.hdr");
-	m_renderer.SetEnvironment(env.index, float(m_assets.EnvironmentMapMipLevels() - 1));
-
-	// terrain material loading
-	const std::string root = "C:/Users/bryce/OneDrive/Desktop/Assets/terrain/";
-	TerrainLayer sand  = m_assets.LoadTerrainLayer(root + "sandy_gravel_4k.gltf",      4.0f);
-	TerrainLayer grass = m_assets.LoadTerrainLayer(root + "rocky_terrain_02_4k.gltf", 3.0f);
-	TerrainLayer rock  = m_assets.LoadTerrainLayer(root + "dark_rock_02_4k.gltf",   8.0f);
-	TerrainLayer snow  = m_assets.LoadTerrainLayer(root + "snow_02_4k.gltf",           6.0f);
-
-	// order: SAND, GRASS, DIRT, ROCK, SNOW
-	TerrainMaterial terrainLayers{ { sand, grass, sand, rock, snow } };
-	m_assets.SetTerrainMaterial(terrainLayers);
-
-	// create gpu tables and textures
+	// 2. upload gpu tables + bindless descriptors
 	m_assets.CreateGPUBuffers();
 	m_renderer.CreateDescriptorSets(m_assets.GetItems<GPUTexture>());
 
-	// create terrain by modifying terrain mesh in compute
-	m_renderer.GenerateTerrain(Handle<GPUMesh>{ m_assets.Get(terrain)->parts[0].mesh });
-	m_scene.Spawn(terrain, glm::mat4(1.0f), instances); // place in word by appending to instance buffer
-
-	// create scattered instance buffer in compute and append to instances
-	//std::vector <GPUInstance> placed = m_renderer.PlaceAssets(scatter);
-	//instances.insert(instances.end(), placed.begin(), placed.end());
-
-	//// append local slots to instance buffer
-	//std::vector<GPUInstance> localSlots = m_renderer.SetLocalScatter(local, 2000.0f, uint32_t(instances.size()));
-	//instances.insert(instances.end(), localSlots.begin(), localSlots.end());
-
-	// create gpu visible instane buffer for rendering
+	// 3. build: terrain + scatter slots
+	buildWorld(terrain, std::move(scatter), instances);
 	m_assets.CreateGPUInstanceBuffer(instances);
 	m_renderer.CreateDrawBuffers(instances);
 
-	while (!glfwWindowShouldClose(m_window))
-	{
-		// get frame delta time
-		auto currentTime = std::chrono::steady_clock::now();
-		std::chrono::duration<float> deltaDuration = currentTime - previousTime;
-		float deltaTime = deltaDuration.count();
-		previousTime = currentTime;
-
-		fpsAccumulator += deltaTime;
-		++frameCount;
-		if (fpsAccumulator >= 1.0f) // if more than a second has passed since last update
-		{
-			float fps = frameCount / fpsAccumulator;
-			float msPerFrame = 1000.0f * fpsAccumulator / frameCount;
-
-			char title[64];
-			std::snprintf(title, sizeof(title), "UncleEngine - %.1f FPS (%.2f ms)", fps, msPerFrame);
-			glfwSetWindowTitle(m_window, title);
-
-			fpsAccumulator = 0.0f;
-			frameCount = 0;
-		}
-
-		glfwPollEvents();
-		m_camera.processInput(m_window, deltaTime);
-
-		// renderer draw items retrieved from scene
-		m_renderer.Update(&m_camera, deltaTime);
-		m_renderer.Render();
-
-		// exit condition
-		if (glfwGetKey(m_window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
-		{
-			glfwSetWindowShouldClose(m_window, 1);
-		}
-	}
+	// 4. run
+	mainLoop();
 }
 
-/*
-* Create and store window using GLFW
-*/
 void App::createWindow(uint32_t width, uint32_t height)
 {
 	glfwInit();
@@ -146,83 +62,164 @@ void App::createWindow(uint32_t width, uint32_t height)
 	glfwSetWindowUserPointer(m_window, this);
 }
 
-void App::scatterAssets(std::vector<ScatterAsset>& scatter)
+
+void App::loadSceneAssets(std::vector<GPUInstance>& instances)
 {
-	Handle<Model> rocks = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/rock.glb");
-	ScatterAsset rocksRule
+	for (auto& path : config::assetPaths)
 	{
-		.slopeBand = { 0.10f, 0.20f, 0.70f, 0.85f },
-		.heightBand = { -1.0f, -1.0f, 0.5f, 0.7f },
-		.spacing = 30.0f,
-		.density = 0.02f,
-		.scaleMin = 5.0f,
-		.scaleMax = 18.0f,
-		.alignToNormal = 0.8f, // mostly follows the slope
-		.sink = 0.5f,
-		.seed = 11,
-	};
-	m_scene.AddScatter(rocks, rocksRule, scatter);
-
-	Handle<Model> tree = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/tree_small_02_4k/tree_small_02_4k.gltf");
-	ScatterAsset treeRule
-	{
-		.slopeBand = { -1.0f, -1.0f, 0.06f, 0.13f }, // full up to 20, gone by 30
-		.heightBand = { -1.0f, -1.0f, 0.55f, 0.56f }, // thin out from halfway up
-		.spacing = 15.0f,
-		.density = 0.02f,
-		.scaleMin = 12.0f,
-		.scaleMax = 30.0f,
-		.alignToNormal = 0.0f, // trees grow straight up
-		.sink = 0.05f, // just enough that the trunk doesn't float on slopes
-		.seed = 22,
-	};
-	m_scene.AddScatter(rocks, treeRule, scatter);
-
-	Handle<Model> trunk = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/dead_tree_trunk_4k/dead_tree_trunk_4k.gltf");
-	ScatterAsset trunkRule
-	{
-		.slopeBand = { -1.0f, -1.0f, 0.06f, 0.13f }, // full up to 20, gone by 30
-		.heightBand = { -1.0f, -1.0f, 0.55f, 0.6f },
-		.spacing = 15.0f,
-		.density = 0.03f,
-		.scaleMin = 5.0f,
-		.scaleMax = 18.0f,
-		.alignToNormal = 0.5f, // mostly follows the slope
-		.sink = 0.05f,
-		.seed = 33,
-	};
-	m_scene.AddScatter(trunk, trunkRule, scatter);
+		Handle<Model> handle = m_assets.Load(path);
+		m_scene.Spawn(handle, glm::mat4x4{ 1.0f }, instances);
+	}
 }
 
-void App::scatterLocalAssets(std::vector<ScatterAsset>& local)
-{
-	//Handle<Model> pebbles = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/terrain_local/pebble1.glb");
-	//ScatterAsset pebbleRule
-	//{
-	//	.slopeBand = { -1.0f, -1.0f, 0.50f, 0.70f },  // anywhere but cliffs
-	//	.heightBand = { -1.0f, -1.0f, 2.0f, 2.0f },
-	//	.spacing = 4.0f,
-	//	.density = 0.2f,
-	//	.scaleMin = 0.5f,
-	//	.scaleMax = 0.8f,
-	//	.alignToNormal = 1.0f, // lie flat on the ground
-	//	.sink = 0.2f,
-	//	.seed = 101,
-	//};
-	//m_scene.AddScatter(pebbles, pebbleRule, local);
 
-	Handle<Model> grass = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/terrain_local/grass1.glb");
-	ScatterAsset grassRule
+// load flat cpu terrain model for gpu work later
+Handle<Model> App::loadTerrain()
+{
+	using namespace terrain;
+	Handle<Model> handle = m_assets.Register("terrain", BuildModel(), false);
+
+	Handle<GPUMesh> mesh{ m_assets.Get(handle)->parts[0].mesh };
+	Handle<GPUMaterial> material{ m_assets.Get(handle)->parts[0].material };
+
+	const glm::vec3 halfExtent{ kSize * 0.5f, kAmplitude * 0.5f, kSize * 0.5f };
+	m_assets.SetMeshBounds(mesh, halfExtent, glm::length(halfExtent) * 1.05f);
+	m_assets.SetMaterialFlag(material, MATERIAL_TERRAIN);
+
+	return handle;
+}
+
+
+// load each scatter rule
+std::vector<ScatterAsset> App::loadScatterRules()
+{
+	std::vector<ScatterAsset> scatter;
+
+	Handle<Model> rocks = m_assets.Load(kAssetRoot + "rock.glb");
+	m_scene.AddScatter(rocks, ScatterAsset
+		{
+			.slopeBand = { 0.10f, 0.20f, 0.70f, 0.85f },
+			.heightBand = { -1.0f, -0.99f, 0.5f, 0.7f },
+			.spacing = 25.0f,
+			.range = 1500.0f,
+			.scaleMin = 5.0f,
+			.scaleMax = 18.0f,
+			.alignToNormal = 0.8f,
+			.sink = 0.5f,
+			.seed = 11,
+		}, scatter);
+
+	Handle<Model> tree = m_assets.Load(kAssetRoot + "tree_small_02_4k/tree_small_02_4k.gltf");
+	m_scene.AddScatter(tree, ScatterAsset
+		{
+			.slopeBand = { -1.0f, -0.99f, 0.06f, 0.13f },
+			.heightBand = { -1.0f, -0.99f, 0.55f, 0.56f },
+			.spacing = 120.0f,
+			.range = 2500.0f,
+			.scaleMin = 12.0f,
+			.scaleMax = 30.0f,
+			.alignToNormal = 0.0f,
+			.sink = 0.05f,
+			.seed = 22,
+		}, scatter);
+
+	Handle<Model> trunk = m_assets.Load(kAssetRoot + "dead_tree_trunk_4k/dead_tree_trunk_4k.gltf");
+	m_scene.AddScatter(trunk, ScatterAsset
+		{
+			.slopeBand = { -1.0f, -0.99f, 0.06f, 0.13f },
+			.heightBand = { -1.0f, -0.99f, 0.55f, 0.6f },
+			.spacing = 20.0f,
+			.range = 1500.0f,
+			.scaleMin = 5.0f,
+			.scaleMax = 18.0f,
+			.alignToNormal = 0.5f,
+			.sink = 0.05f,
+			.seed = 33,
+		}, scatter);
+
+	Handle<Model> grass = m_assets.Load(kAssetRoot + "terrain_local/grass1.glb");
+	m_scene.AddScatter(grass, ScatterAsset
+		{
+			.slopeBand = { -1.0f, -0.99f, 0.15f, 0.25f },
+			.heightBand = { -1.0f, -0.99f, 0.35f, 0.45f },
+			.spacing = 3.0f,
+			.range = 200.0f,
+			.scaleMin = 1.8f,
+			.scaleMax = 3.8f,
+			.alignToNormal = 0.3f,
+			.sink = 0.05f,
+			.seed = 202,
+		}, scatter);
+
+	return scatter;
+}
+
+
+// load hdr sky and set variables in renderer
+void App::loadEnvironment()
+{
+	Handle<GPUTexture> env = m_assets.LoadEnvironment(kAssetRoot + "sky.hdr");
+	m_renderer.SetEnvironment(env.index, float(m_assets.EnvironmentMapMipLevels() - 1));
+}
+
+// create terrain texture layers
+void App::loadTerrainMaterial()
+{
+	const std::string root = kAssetRoot + "terrain/";
+	TerrainLayer sand = m_assets.LoadTerrainLayer(root + "sandy_gravel_4k.gltf", 4.0f);
+	TerrainLayer grass = m_assets.LoadTerrainLayer(root + "rocky_terrain_02_4k.gltf", 3.0f);
+	TerrainLayer rock = m_assets.LoadTerrainLayer(root + "dark_rock_02_4k.gltf", 8.0f);
+	TerrainLayer snow = m_assets.LoadTerrainLayer(root + "snow_02_4k.gltf", 6.0f);
+
+	m_assets.SetTerrainMaterial(TerrainMaterial{ { sand, grass, sand, rock, snow } });
+}
+
+// build terrain on GPU and allocate scatter asset slots
+void App::buildWorld(Handle<Model> terrain, std::vector<ScatterAsset> scatter, std::vector<GPUInstance>& instances)
+{
+	m_renderer.GenerateTerrain(Handle<GPUMesh>{ m_assets.Get(terrain)->parts[0].mesh });
+	m_scene.Spawn(terrain, glm::mat4(1.0f), instances);
+
+	std::vector<GPUInstance> slots = m_renderer.SetScatter(std::move(scatter), uint32_t(instances.size()));
+	instances.insert(instances.end(), slots.begin(), slots.end());
+}
+
+
+void App::mainLoop()
+{
+	auto previousTime = std::chrono::steady_clock::now();
+	float fpsAccumulator = 0.0f; // seconds since the last title update
+	uint32_t frameCount = 0;
+
+	while (!glfwWindowShouldClose(m_window))
 	{
-		.slopeBand = { -1.0f, -1.0f, 0.15f, 0.25f },  // gentle slopes only
-		.heightBand = { -1.0f, -1.0f, 0.35f, 0.45f },  // roughly where the grass texture layer is
-		.spacing = 3.0f,
-		.density = 0.5f,
-		.scaleMin = 1.8f,
-		.scaleMax = 3.8f,
-		.alignToNormal = 0.3f,
-		.sink = 0.05f,
-		.seed = 202,
-	};
-	m_scene.AddScatter(grass, grassRule, local);
+		// frame delta time
+		auto currentTime = std::chrono::steady_clock::now();
+		float deltaTime = std::chrono::duration<float>(currentTime - previousTime).count();
+		previousTime = currentTime;
+
+		// fps accumulation
+		fpsAccumulator += deltaTime;
+		++frameCount;
+		if (fpsAccumulator >= 1.0f)
+		{
+			char title[64];
+			std::snprintf(title, sizeof(title), "UncleEngine - %.1f FPS (%.2f ms)",
+				frameCount / fpsAccumulator, 1000.0f * fpsAccumulator / frameCount);
+			glfwSetWindowTitle(m_window, title);
+			fpsAccumulator = 0.0f;
+			frameCount = 0;
+		}
+
+		glfwPollEvents();
+		m_camera.processInput(m_window, deltaTime);
+
+		m_renderer.Update(&m_camera, deltaTime);
+		m_renderer.Render();
+
+		if (glfwGetKey(m_window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
+		{
+			glfwSetWindowShouldClose(m_window, 1);
+		}
+	}
 }

@@ -280,7 +280,7 @@ struct ScatterAsset
 	uint32_t firstSlot = 0;
 	uint32_t capacity = 0;
 	float spacing = 4.0f;
-	float density = 1.0f;
+	float range = 1.0f;
 	float scaleMin = 0.8f;
 	float scaleMax = 1.2f;
 	float alignToNormal = 0.0f;

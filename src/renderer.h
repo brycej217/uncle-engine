@@ -52,11 +52,6 @@ struct CullPushConstants
 };
 static_assert(sizeof(CullPushConstants) == 168);
 
-struct ScatterPoint
-{
-	glm::vec3 point;
-	uint32_t asset;
-};
 
 struct DensityPushConstants
 {
@@ -68,21 +63,22 @@ struct DensityPushConstants
 	float noiseScale;
 	float noiseAmount; // Perlin noise vs band
 };
+static_assert(sizeof(DensityPushConstants) == 32);
 
-struct PointPushConstants
+struct ScatterPushConstants
 {
 	VkDeviceAddress assets;
-	VkDeviceAddress points;
-	VkDeviceAddress counter;
-	glm::vec2 terrainOrigin;
+	VkDeviceAddress instances;
+	glm::vec2  terrainOrigin;
+	glm::vec2  cameraLocal;
+	glm::ivec2 cellOrigin;
 	float triangleSize;
 	uint32_t mapSize;
 	uint32_t asset;
 	uint32_t gridSize;
-	uint32_t capacity;
-	uint32_t _pad;
 };
-static_assert(sizeof(PointPushConstants) == 56);
+static_assert(sizeof(ScatterPushConstants) == 56);
+
 
 static constexpr glm::vec3 kLodDistances{ 60.0f, 200.0f, 600.0f };
 
@@ -104,8 +100,6 @@ public:
 	void CreateDescriptorSets(const std::vector<GPUTexture>& textures);
 	void CreateDrawBuffers(const std::vector<GPUInstance>& instances);
 	void SetEnvironment(uint32_t texture, float maxLod);
-	std::vector<GPUInstance> SetLocalScatter(std::vector<ScatterAsset> assets, float radius, uint32_t firstSlot);
-	std::vector<GPUInstance> PlaceAssets(std::vector<ScatterAsset> scatter);
 
 private:
 	// borrowed handles
@@ -140,25 +134,24 @@ public:
 private:
 
 	// scatter
-	static constexpr uint32_t kMaxScatterPoints = 1u << 21;
 	std::vector<ScatterAsset> m_scatterAssets;
+	std::vector<uint32_t> m_scatterGrid;
 	std::vector<Image> m_densityMaps;
-	uint32_t kScatterAssetCount;
 	Buffer m_scatterAssetBuffer;
-	Buffer m_scatterPoints;
-	Buffer m_scatterPointCount;
-	uint32_t m_scatterPointTotal = 0;
 
 	VkDescriptorSetLayout m_scatterSetLayout;
 	VkPipelineLayout m_scatterPipelineLayout;
 	VkDescriptorPool m_scatterPool;
 	VkDescriptorSet m_scatterSet = VK_NULL_HANDLE;
 	VkPipeline m_densityPipeline;
-	VkPipeline m_pointsPipeline;
-	void createPlacementPipeline();
+	VkPipeline m_scatterPipeline;
+
+	void createScatterPipeline();
+	void generateDensityMaps();
+	void updateScatter(VkCommandBuffer cmd);
 
 public:
-	void GenerateScatterPoints();
+	std::vector<GPUInstance> SetScatter(std::vector<ScatterAsset> assets, uint32_t firstSlot);
 
 private:
 	// compute
@@ -225,8 +218,6 @@ private:
 	void drawIndirect(VkCommandBuffer cmd, VkPipelineLayout layout, PushConstants pc,
 		const Buffer& draws, const Buffer& visible);
 	void shadowPass(VkCommandBuffer cmd, PushConstants pc);
-
-	void updateLocalScatter(VkCommandBuffer cmd);
 
 	// command buffer recording methods
 	void beginCommandBuffer(VkCommandBuffer& cmd);

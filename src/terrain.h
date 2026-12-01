@@ -27,8 +27,8 @@ namespace terrain
     inline constexpr float kDropletsPerCell = 2.0f;
 
     // local droplet parameters
-    inline constexpr int32_t  kDropletLifetime = int32_t(kDropletTravel / kTriangleSize);
-    inline constexpr int32_t  kBrushRadius = std::max(2, int32_t(kBrushWorldRadius / kTriangleSize));
+    inline constexpr int32_t kDropletLifetime = int32_t(kDropletTravel / kTriangleSize);
+    inline constexpr int32_t kBrushRadius = std::max(2, int32_t(kBrushWorldRadius / kTriangleSize));
     inline constexpr uint32_t kDropletCount = uint32_t(kDropletsPerCell * kVerticesPerSide * kVerticesPerSide);
     inline constexpr uint32_t kDropletsPerDispatch = 65'536;
 
@@ -47,26 +47,26 @@ struct TerrainPushConstants
 	VkDeviceAddress vertices;
 	VkDeviceAddress heights;
 	uint32_t verticesPerSide;
-	float    triangleSize;
-	float    noiseScale;
-	float    amplitude;
-	float    uvWorldSize;
-	int32_t  octaves;
-	float    lacunarity;
-	float    gain;
+	float triangleSize;
+	float noiseScale;
+	float amplitude;
+	float uvWorldSize;
+	int32_t octaves;
+	float lacunarity;
+	float gain;
 
     uint32_t dropletOffset;
     uint32_t dropletCount;
     uint32_t seed;
-    int32_t  lifetime;
-    int32_t  brushRadius;
-    float    inertia;
-    float    capacityFactor;
-    float    minCapacity;
-    float    erodeSpeed;
-    float    depositSpeed;
-    float    evaporateSpeed;
-    float    gravity;
-    float    initialWater;
-    float    initialSpeed;
+    int32_t lifetime;
+    int32_t brushRadius;
+    float inertia;
+    float capacityFactor;
+    float minCapacity;
+    float erodeSpeed;
+    float depositSpeed;
+    float evaporateSpeed;
+    float gravity;
+    float initialWater;
+    float initialSpeed;
 };

@@ -4,6 +4,7 @@
 #define WINDOW_HEIGHT 2160
 
 #include <cstdint>
+#include <vector>
 
 #include "instance.h"
 #include "device.h"
@@ -39,6 +40,17 @@ private:
 	Scene m_scene;
 
 	void createWindow(uint32_t width, uint32_t height);
-	void scatterAssets(std::vector<ScatterAsset>& scatter);
-	void scatterLocalAssets(std::vector<ScatterAsset>& local);
+
+	// load
+	void loadSceneAssets(std::vector<GPUInstance>& instances);
+	Handle<Model> loadTerrain();
+	std::vector<ScatterAsset> loadScatterRules();
+	void loadEnvironment();
+	void loadTerrainMaterial();
+
+	// build (for gpu)
+	void buildWorld(Handle<Model> terrain, std::vector<ScatterAsset> scatter, std::vector<GPUInstance>& instances);
+
+	// run
+	void mainLoop();
 };

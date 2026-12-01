@@ -4,13 +4,7 @@
 
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_scalar_block_layout : require
-#extension GL_EXT_nonuniform_qualifier : require // unsized descriptor arrays
-
-struct ScatterPoint
-{
-    vec3 position;
-    uint asset;
-};
+#extension GL_EXT_nonuniform_qualifier : require
 
 struct ScatterAsset
 {
@@ -21,8 +15,8 @@ struct ScatterAsset
     uint  material;
     uint  firstSlot;
     uint  capacity;
-    float spacing; // metres between point cells
-    float density; // multiplies the density map
+    float spacing; // meters between point cells
+    float range; // meters around the camera this asset is placed
     float scaleMin;
     float scaleMax;
     float alignToNormal;
@@ -44,10 +38,9 @@ uint pcg(uint v)
 
 float rnd(uint h) { return float(h) * (1.0 / 4294967296.0); }
 
-// ramp
 float band(float x, vec4 b) { return smoothstep(b.x, b.y, x) * (1.0 - smoothstep(b.z, b.w, x)); }
 
-// 2D Perlin
+// 2D Perlin noise
 vec2 Gradient(ivec2 c, uint seed)
 {
     float a = 6.2831853 * rnd(pcg(uint(c.x) ^ pcg(uint(c.y) ^ pcg(seed))));
@@ -58,7 +51,7 @@ float Perlin01(vec2 p, uint seed)
 {
     ivec2 i = ivec2(floor(p));
     vec2  f = p - vec2(i);
-    vec2  u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); // quintic fade
+    vec2  u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
 
     float n00 = dot(Gradient(i, seed), f);
     float n10 = dot(Gradient(i + ivec2(1, 0), seed), f - vec2(1, 0));

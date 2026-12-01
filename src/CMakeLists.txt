@@ -96,7 +96,7 @@ add_shader(heightfield.glsl  comp heightfield)
 add_shader(hydraulic.glsl    comp hydraulic)
 add_shader(terrainbuild.glsl comp terrainbuild)
 add_shader(density.glsl      comp density)
-add_shader(points.glsl       comp points)
+add_shader(scatter.glsl      comp scatter)
 
 add_custom_target(Shaders ALL DEPENDS ${SPV_FILES})
 
