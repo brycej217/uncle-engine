@@ -8,7 +8,7 @@ namespace terrain
 
     // world extent and mesh density
     inline constexpr float kSize = 30000.0f;
-    inline constexpr uint32_t kResolution = 4096; // vertices in grid
+    inline constexpr uint32_t kResolution = 1 << 12; // vertices in grid (4096)
     inline constexpr uint32_t kVerticesPerSide = kResolution + 1;
     inline constexpr float kTriangleSize = kSize / kResolution;
 

@@ -5,7 +5,6 @@
 
 // hydraulic erosion
 // 1 thread = 1 droplet; each thread runs the droplet's whole lifetime in a loop.
-// Droplets write the shared heightfield concurrently via float atomics.
 
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
@@ -35,17 +34,17 @@ layout(push_constant) uniform PushConstants
     float gain;
 
     // erosion
-    uint dropletOffset; // index of first droplet in this dispatch (changes per batch)
-    uint dropletCount; // droplets in this dispatch
+    uint dropletOffset;
+    uint dropletCount;
     uint seed;
     int lifetime; // max steps per droplet
     int brushRadius; // erosion radius in cells
     float inertia; // 0 = always straight downhill, 1 = never turns
-    float capacityFactor; // how much sediment water can carry
-    float minCapacity; // capacity floor so droplets on flat ground still erode a little
-    float erodeSpeed; // fraction of free capacity eroded per step
-    float depositSpeed; // fraction of excess sediment deposited per step
-    float evaporateSpeed; // fraction of water lost per step
+    float capacityFactor; 
+    float minCapacity;
+    float erodeSpeed; 
+    float depositSpeed;
+    float evaporateSpeed;
     float gravity;
     float initialWater;
     float initialSpeed;
@@ -66,7 +65,7 @@ float rand01(inout uint state)
 
 uint idx(ivec2 p)
 {
-    return uint(p.x) * pc.verticesPerSide + uint(p.y); // x-major, same as generate/build
+    return uint(p.x) * pc.verticesPerSide + uint(p.y);
 }
 
 float H(ivec2 p)
@@ -75,7 +74,6 @@ float H(ivec2 p)
 }
 
 // gradient at continuous grid position
-// returns (dh/dx, dh/dz, height), gradient in world height units per cell
 vec3 heightAndGradient(vec2 pos)
 {
     ivec2 c = ivec2(pos);
@@ -88,7 +86,7 @@ vec3 heightAndGradient(vec2 pos)
 
     float gx = (h10 - h00) * (1.0 - f.y) + (h11 - h01) * f.y;
     float gz = (h01 - h00) * (1.0 - f.x) + (h11 - h10) * f.x;
-    float h  = mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+    float h = mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
     return vec3(gx, gz, h);
 }
 
@@ -132,7 +130,7 @@ void main()
     float sediment = 0.0;
 
     // brush weight normalization
-    int   r = pc.brushRadius;
+    int r = pc.brushRadius;
     float weightSum = 0.0;
     for (int bx = -r; bx <= r; ++bx)
         for (int bz = -r; bz <= r; ++bz)
@@ -148,7 +146,7 @@ void main()
         vec2 downhill = gLen > 1e-8 ? -hg.xy / gLen : vec2(0.0);
         dir = mix(downhill, dir, pc.inertia);
         float dLen = length(dir);
-        if (dLen < 1e-8) break;  // perfectly flat and no momentum
+        if (dLen < 1e-8) break; 
         dir /= dLen;
 
         // move one cell

@@ -71,7 +71,6 @@ public:
 	void Update(Camera* camera, float deltaTime);
 	void CreateDescriptorSets(const std::vector<GPUTexture>& textures);
 	void CreateDrawBuffers(const std::vector<GPUInstance>& instances);
-	void GenerateTerrain(Handle<GPUMesh> terrainMesh);
 	void SetEnvironment(uint32_t texture, float maxLod);
 	std::vector<GPUInstance> SetLocalScatter(std::vector<ScatterAsset> assets, float radius, uint32_t firstSlot);
 	std::vector<GPUInstance> PlaceAssets(std::vector<ScatterAsset> scatter);
@@ -93,11 +92,23 @@ private:
 	VkPipeline m_graphicsPipeline;
 	VkPipeline m_skyPipeline;
 	VkPipeline m_shadowPipeline;
+
+	// terrain
+	Image m_terrainMap;
+	VkDescriptorSetLayout m_terrainBuildSetLayout;
+	VkPipelineLayout m_terrainBuildPipelineLayout;
+	VkPipeline m_terrainBuildPipeline;
+	VkDescriptorPool m_terrainBuildPool;
+	VkDescriptorSet m_terrainBuildSet;
+	void createTerrainBuildPipeline();
+
+public: 
+	void GenerateTerrain(Handle<GPUMesh> terrainMesh);
 	
+private:
 	// compute
 	VkPipelineLayout m_computePipelineLayout;
 	VkPipeline m_heightfieldPipeline;
-	VkPipeline m_terrainBuildPipeline;
 	VkPipeline m_hydraulicPipeline;
 	VkPipeline m_placementPipeline;
 
@@ -118,7 +129,7 @@ private:
 	VkSampler m_sampler; // TODO: create various samplers
 
 	// params
-	static constexpr float kDrawDistance = 5000.0f;
+	static constexpr float kDrawDistance = 10000.0f;
 
 	// culling
 	Buffer m_drawTemplate; // copied into draw buffers each frame

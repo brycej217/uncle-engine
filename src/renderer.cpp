@@ -49,6 +49,7 @@ void Renderer::Init(GLFWwindow* const window, const Instance* instance, const De
 	createSkyPipeline();
 	createComputePipelines();
 	createRenderingObjects();
+	createTerrainBuildPipeline();
 	createSynchronizationObjects();
 }
 
@@ -423,11 +424,14 @@ void Renderer::GenerateTerrain(Handle<GPUMesh> terrainMesh)
 
 	// TERRAIN BUILD
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_terrainBuildPipeline);
-	vkCmdPushConstants(cmd, m_computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_terrainBuildPipelineLayout, 0, 1, &m_terrainBuildSet, 0, nullptr);
+	vkCmdPushConstants(cmd, m_terrainBuildPipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
 	vkCmdDispatch(cmd, groups, groups, 1);
 
+	// compute shader write complete before any other stage reads
 	memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-		VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+		VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+		VK_ACCESS_2_SHADER_READ_BIT);
 
 	vkEndCommandBuffer(cmd);
 
@@ -1117,7 +1121,6 @@ void Renderer::createComputePipelines()
 
 	const std::string dir = UNCLE_SHADER_DIR;
 	createComputePipeline(dir + "heightfield.spv", m_heightfieldPipeline, m_computePipelineLayout);
-	createComputePipeline(dir + "terrainbuild.spv", m_terrainBuildPipeline, m_computePipelineLayout);
 	createComputePipeline(dir + "hydraulic.spv", m_hydraulicPipeline, m_computePipelineLayout);
 	createComputePipeline(dir + "place.spv", m_placementPipeline, m_computePipelineLayout);
 
@@ -1137,6 +1140,97 @@ void Renderer::createComputePipelines()
 	VK_CHECK(vkCreatePipelineLayout(m_device->vk(), &cullLayoutInfo, nullptr, &m_cullPipelineLayout),
 		"Failed to create cull pipeline layout");
 	createComputePipeline(dir + "cull.spv", m_cullPipeline, m_cullPipelineLayout);
+}
+
+void Renderer::createTerrainBuildPipeline()
+{
+	const VkDevice device = m_device->vk();
+
+	// descriptor set layout
+	VkDescriptorSetLayoutBinding binding
+	{
+		.binding = 0,
+		.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+		.descriptorCount = 1,
+		.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+	};
+	VkDescriptorSetLayoutCreateInfo setLayoutInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+		.bindingCount = 1,
+		.pBindings = &binding,
+	};
+	VK_CHECK(vkCreateDescriptorSetLayout(device, &setLayoutInfo, nullptr, &m_terrainBuildSetLayout),
+		"Failed to create terrain build set layout");
+
+	// pool + set
+	VkDescriptorPoolSize poolSize{ VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1 };
+	VkDescriptorPoolCreateInfo poolInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+		.maxSets = 1,
+		.poolSizeCount = 1,
+		.pPoolSizes = &poolSize,
+	};
+	VK_CHECK(vkCreateDescriptorPool(device, &poolInfo, nullptr, &m_terrainBuildPool),
+		"Failed to create terrain build pool");
+
+	VkDescriptorSetAllocateInfo allocInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+		.descriptorPool = m_terrainBuildPool,
+		.descriptorSetCount = 1,
+		.pSetLayouts = &m_terrainBuildSetLayout,
+	};
+	VK_CHECK(vkAllocateDescriptorSets(device, &allocInfo, &m_terrainBuildSet),
+		"Failed to allocate terrain build set");
+
+	// pipeline layout
+	VkPushConstantRange pushRange{ VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(TerrainPushConstants) };
+	VkPipelineLayoutCreateInfo layoutInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+		.setLayoutCount = 1,
+		.pSetLayouts = &m_terrainBuildSetLayout,
+		.pushConstantRangeCount = 1,
+		.pPushConstantRanges = &pushRange,
+	};
+	VK_CHECK(vkCreatePipelineLayout(device, &layoutInfo, nullptr, &m_terrainBuildPipelineLayout),
+		"Failed to create terrain build pipeline layout");
+
+	createComputePipeline(UNCLE_SHADER_DIR "terrainbuild.spv", m_terrainBuildPipeline, m_terrainBuildPipelineLayout);
+
+	// terrain map image + write
+	uint32_t terrainMapSize = terrain::kVerticesPerSide;
+	ImageDesc imageDesc
+	{
+		.size = VkDeviceSize(terrainMapSize) * terrainMapSize * 16, // RGBA32F = 16 bytes
+		.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+		.allocFlags = 0,
+		.format = VK_FORMAT_R32G32B32A32_SFLOAT,
+		.layout = VK_IMAGE_LAYOUT_GENERAL, // writable and sampleable
+		.aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+		.width = terrainMapSize,
+		.height = terrainMapSize,
+		.mipLevels = 1,
+	};
+	m_terrainMap = m_device->createImage(imageDesc);
+
+	VkDescriptorImageInfo imageInfo
+	{
+		.imageView = m_terrainMap.view(),
+		.imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+	};
+	VkWriteDescriptorSet write
+	{
+		.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+		.dstSet = m_terrainBuildSet,
+		.dstBinding = 0,
+		.descriptorCount = 1,
+		.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+		.pImageInfo = &imageInfo,
+	};
+	vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
 }
 
 void Renderer::createComputePipeline(std::string filePath, VkPipeline& pipeline, VkPipelineLayout layout)

@@ -176,7 +176,7 @@ void App::scatterAssets(std::vector<ScatterAsset>& scatter)
 		.sink = 0.05f, // just enough that the trunk doesn't float on slopes
 		.seed = 22,
 	};
-	m_scene.AddScatter(tree, treeRule, scatter);
+	m_scene.AddScatter(rocks, treeRule, scatter);
 
 	Handle<Model> trunk = m_assets.Load("C:/Users/bryce/OneDrive/Desktop/Assets/dead_tree_trunk_4k/dead_tree_trunk_4k.gltf");
 	ScatterAsset trunkRule
