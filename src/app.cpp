@@ -84,12 +84,12 @@ void App::Run()
 	m_scene.Spawn(terrain, glm::mat4(1.0f), instances); // place in word by appending to instance buffer
 
 	// create scattered instance buffer in compute and append to instances
-	std::vector <GPUInstance> placed = m_renderer.PlaceAssets(scatter);
-	instances.insert(instances.end(), placed.begin(), placed.end());
+	//std::vector <GPUInstance> placed = m_renderer.PlaceAssets(scatter);
+	//instances.insert(instances.end(), placed.begin(), placed.end());
 
-	// append local slots to instance buffer
-	std::vector<GPUInstance> localSlots = m_renderer.SetLocalScatter(local, 2000.0f, uint32_t(instances.size()));
-	instances.insert(instances.end(), localSlots.begin(), localSlots.end());
+	//// append local slots to instance buffer
+	//std::vector<GPUInstance> localSlots = m_renderer.SetLocalScatter(local, 2000.0f, uint32_t(instances.size()));
+	//instances.insert(instances.end(), localSlots.begin(), localSlots.end());
 
 	// create gpu visible instane buffer for rendering
 	m_assets.CreateGPUInstanceBuffer(instances);

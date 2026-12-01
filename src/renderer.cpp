@@ -448,6 +448,224 @@ void Renderer::GenerateTerrain(Handle<GPUMesh> terrainMesh)
 	vkFreeCommandBuffers(device, m_frames[0].commandPool, 1, &cmd);
 }
 
+void Renderer::createPlacementPipeline()
+{
+	const VkDevice device = m_device->vk();
+
+	// descriptor set layout
+	std::array<VkDescriptorSetLayoutBinding, 2> placementLayoutBindings
+	{ {
+		{.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+		.descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
+		{.binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+		.descriptorCount = kScatterAssetCount, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT },
+	} };
+	VkDescriptorSetLayoutCreateInfo setLayoutInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+		.bindingCount = placementLayoutBindings.size(),
+		.pBindings = placementLayoutBindings.data(),
+	};
+	VK_CHECK(vkCreateDescriptorSetLayout(device, &setLayoutInfo, nullptr, &m_scatterSetLayout),
+		"Failed to create terrain build set layout");
+
+	// pool + set
+	VkDescriptorPoolSize poolSize{ VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1 + kScatterAssetCount };
+	VkDescriptorPoolCreateInfo poolInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+		.maxSets = 1,
+		.poolSizeCount = 1,
+		.pPoolSizes = &poolSize,
+	};
+	VK_CHECK(vkCreateDescriptorPool(device, &poolInfo, nullptr, &m_scatterPool),
+		"Failed to create terrain build pool");
+
+	VkDescriptorSetAllocateInfo allocInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+		.descriptorPool = m_scatterPool,
+		.descriptorSetCount = 1,
+		.pSetLayouts = &m_scatterSetLayout,
+	};
+	VK_CHECK(vkAllocateDescriptorSets(device, &allocInfo, &m_scatterSet),
+		"Failed to allocate terrain build set");
+
+	// pipeline layout (one layout for both density and points)
+	VkPushConstantRange pushRange
+	{
+		VK_SHADER_STAGE_COMPUTE_BIT, 0,
+		uint32_t(std::max(sizeof(DensityPushConstants), sizeof(PointPushConstants)))
+	};
+	VkPipelineLayoutCreateInfo layoutInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+		.setLayoutCount = 1,
+		.pSetLayouts = &m_scatterSetLayout,
+		.pushConstantRangeCount = 1,
+		.pPushConstantRanges = &pushRange,
+	};
+	VK_CHECK(vkCreatePipelineLayout(device, &layoutInfo, nullptr, &m_scatterPipelineLayout),
+		"Failed to create terrain build pipeline layout");
+
+	createComputePipeline(UNCLE_SHADER_DIR "density.spv", m_densityPipeline, m_scatterPipelineLayout);
+	createComputePipeline(UNCLE_SHADER_DIR "points.spv", m_pointsPipeline, m_scatterPipelineLayout);
+
+	// density map images + writes
+	uint32_t terrainMapSize = terrain::kVerticesPerSide;
+	for (uint32_t a = 0; a < kScatterAssetCount; ++a)
+	{
+		ImageDesc desc
+		{
+			.size = VkDeviceSize(terrainMapSize) * terrainMapSize, // 1 byte per texel
+			.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+			.allocFlags = 0,
+			.format = VK_FORMAT_R8_UNORM,
+			.layout = VK_IMAGE_LAYOUT_GENERAL, // writable and sampleable
+			.aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+			.width = terrainMapSize,
+			.height = terrainMapSize,
+			.mipLevels = 1,
+		};
+		m_densityMaps.push_back(m_device->createImage(desc));
+	}
+
+	// points and counter buffer
+	m_scatterPoints = m_device->createBuffer(BufferDesc
+	{
+			.size = sizeof(ScatterPoint) * kMaxScatterPoints, // maximum possible assets scattered
+			.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+			.allocFlags = 0,
+	});
+
+	// counter buffer is just one atomic int
+	m_scatterPointCount = m_device->createBuffer(BufferDesc
+	{
+			.size = sizeof(uint32_t),
+			.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+			.allocFlags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT, // so we can read the count back
+	});
+
+	VkDescriptorImageInfo terrainInfo{ .imageView = m_terrainMap.view(), .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
+	std::vector<VkDescriptorImageInfo> densityInfos;
+	for (Image& image : m_densityMaps)
+	{
+		densityInfos.push_back({ .imageView = image.view(), .imageLayout = VK_IMAGE_LAYOUT_GENERAL });
+	}
+
+	VkWriteDescriptorSet writes[2]
+	{
+		{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = m_scatterSet, .dstBinding = 0,
+		  .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &terrainInfo },
+		{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = m_scatterSet, .dstBinding = 1,
+		  .descriptorCount = kScatterAssetCount, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = densityInfos.data() },
+	};
+	vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);
+}
+
+void Renderer::GenerateScatterPoints()
+{
+	VkDevice device = m_device->vk();
+
+	BufferDesc assetBufferDesc
+	{
+		.size = sizeof(ScatterAsset) * m_scatterAssets.size(),
+		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+		.allocFlags = 0,
+		.typeSize = sizeof(ScatterAsset)
+	};
+	m_scatterAssetBuffer = m_device->createBuffer(assetBufferDesc, m_scatterAssets.data());
+
+	if (m_scatterSet == VK_NULL_HANDLE) createPlacementPipeline();
+
+	using namespace terrain;
+	const float terrainSize = float(kVerticesPerSide - 1) * kTriangleSize;
+
+	VkCommandBufferAllocateInfo allocInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+		.commandPool = m_frames[0].commandPool,
+		.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+		.commandBufferCount = 1
+	};
+	VkCommandBuffer cmd;
+	VK_CHECK(vkAllocateCommandBuffers(device, &allocInfo, &cmd), "Failed to allocate scatter command buffer");
+	beginCommandBuffer(cmd);
+
+	// set counters to 0
+	vkCmdFillBuffer(cmd, m_scatterPointCount.vk(), 0, sizeof(uint32_t), 0);
+	memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+		VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+
+	// 1. create density maps
+	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_densityPipeline);
+	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_scatterPipelineLayout, 0, 1, &m_scatterSet, 0, nullptr);
+	const uint32_t mapGroups = (kVerticesPerSide + 15) / 16;
+	for (uint32_t a = 0; a < kScatterAssetCount; ++a)
+	{
+		DensityPushConstants pc
+		{
+			.assets = bufferAddress(device, m_scatterAssetBuffer.vk()),
+			.asset = a,
+			.mapSize = kVerticesPerSide,
+			.triangleSize = kTriangleSize,
+			.maxHeight = terrain::kAmplitude, 
+			.noiseScale = 1.0f / 40.0f, // 40m repeats
+			.noiseAmount = 0.8f,
+		};
+		vkCmdPushConstants(cmd, m_scatterPipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+		vkCmdDispatch(cmd, mapGroups, mapGroups, 1);
+	}
+
+	memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+		VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+
+	// 2. point generation
+	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_pointsPipeline);
+	for (uint32_t a = 0; a < kScatterAssetCount; ++a)
+	{
+		uint32_t gridSize = uint32_t(std::ceil(terrainSize / m_scatterAssets[a].spacing));
+		PointPushConstants pc
+		{
+			.assets = bufferAddress(device, m_scatterAssetBuffer.vk()),
+			.points = bufferAddress(device, m_scatterPoints.vk()),
+			.counter = bufferAddress(device, m_scatterPointCount.vk()),
+			.terrainOrigin = glm::vec2(-0.5f * terrainSize), // same origin placement uses
+			.triangleSize = kTriangleSize,
+			.mapSize = kVerticesPerSide,
+			.asset = a,
+			.gridSize = gridSize,
+			.capacity = kMaxScatterPoints,
+		};
+		vkCmdPushConstants(cmd, m_scatterPipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+		uint32_t groups = (gridSize + 7) / 8; // per asset dispatch on grid
+		vkCmdDispatch(cmd, groups, groups, 1);
+	}
+
+	// finish compute shader writes before compute + host perform readback
+	memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+		VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_HOST_BIT,
+		VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_HOST_READ_BIT);
+
+	vkEndCommandBuffer(cmd);
+
+	VkSubmitInfo submitInfo
+	{
+		.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+		.commandBufferCount = 1,
+		.pCommandBuffers = &cmd
+	};
+
+	VK_CHECK(vkQueueSubmit(m_device->GetGraphicsQueue(), 1, &submitInfo, VK_NULL_HANDLE), "Points submit failed");
+	vkQueueWaitIdle(m_device->GetGraphicsQueue()); // one time wait for completion (readback)
+
+	vkFreeCommandBuffers(device, m_frames[0].commandPool, 1, &cmd);
+
+	uint32_t count = *static_cast<uint32_t*>(m_scatterPointCount.map());
+	m_scatterPointTotal = std::min(count, kMaxScatterPoints);
+	std::printf("[scatter] %u points (%u dropped)\n", m_scatterPointTotal, count - m_scatterPointTotal);
+}
+
 void Renderer::SetEnvironment(uint32_t texture, float maxLod)
 {
 	m_uniforms.envTexture = texture;
@@ -503,120 +721,10 @@ static uint32_t ReserveSlots(std::vector<ScatterAsset>& scatter)
 // creates a CPU readable buffer of instances based on rules
 std::vector<GPUInstance> Renderer::PlaceAssets(std::vector<ScatterAsset> scatter)
 {
-	using namespace terrain;
-	if (scatter.empty()) return {};
-
-	const VkDevice device = m_device->vk();
-	const uint32_t assetCount = static_cast<uint32_t>(scatter.size());
-	const uint32_t reserved = ReserveSlots(scatter); // size of added instance buffer
-
-	// upload asset rule buffer for compute
-	BufferDesc assetBufferDesc
-	{
-		.size = sizeof(ScatterAsset) * assetCount,
-		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-		.allocFlags = 0,
-		.typeSize = sizeof(ScatterAsset)
-	};
-	Buffer assetBuffer = m_device->createBuffer(assetBufferDesc, scatter.data());
-
-	// create output gpu instance buffer
-	BufferDesc outputBufferDesc
-	{
-		.size = sizeof(GPUInstance) * reserved,
-		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-		.allocFlags = VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT,
-		.typeSize = sizeof(GPUInstance)
-	};
-	Buffer outputBuffer = m_device->createBuffer(outputBufferDesc);
-
-
-	BufferDesc countsBufferDesc
-	{
-		.size = sizeof(uint32_t) * assetCount,
-		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-		.allocFlags = VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT,
-		.typeSize = sizeof(uint32_t)
-	};
-	Buffer countsBuffer = m_device->createBuffer(countsBufferDesc);
-	std::memset(countsBuffer.map(), 0, sizeof(uint32_t) * assetCount); // set all counts to 0
-
-	PlacementPushConstants pc
-	{
-		.heights = bufferAddress(device, m_heightfield.vk()),
-		.assets = bufferAddress(device, assetBuffer.vk()),
-		.counts = bufferAddress(device, countsBuffer.vk()),
-		.instances = bufferAddress(device, outputBuffer.vk()),
-		.terrainOrigin = { -kSize * 0.5f, -kSize * 0.5f },
-		.triangleSize = kTriangleSize,
-		.verticesPerSide = kVerticesPerSide,
-		.maxHeight = kAmplitude,
-	};
-
-	// compute pass
-
-	// temporary command buffer from frame 0's pool
-	VkCommandBufferAllocateInfo allocInfo
-	{
-		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-		.commandPool = m_frames[0].commandPool,
-		.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-		.commandBufferCount = 1
-	};
-
-	VkCommandBuffer cmd;
-	VK_CHECK(vkAllocateCommandBuffers(device, &allocInfo, &cmd), "Failed to allocate terrain command buffer");
-
-	beginCommandBuffer(cmd);
-
-	// asset upload + terrain compute work finished
-	memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-		VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-		VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-
-	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_placementPipeline);
-
-	// one dispatch per asset type per batch
-	for (uint32_t asset = 0; asset < assetCount; ++asset)
-	{
-		pc.asset = asset;
-		pc.gridSize = gridSizeFor(scatter[asset].spacing);
-		uint32_t groupSize = (pc.gridSize + 7) / 8; // local_size 8x8
-
-		vkCmdPushConstants(cmd, m_computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
-		vkCmdDispatch(cmd, groupSize, groupSize, 1); // local_size 8x8
-	}
-
-	// make compute shader writes visible to the cpu
-	memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-		VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
-
-	vkEndCommandBuffer(cmd);
-
-	// submit commands
-	VkSubmitInfo submitInfo
-	{
-		.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-		.commandBufferCount = 1,
-		.pCommandBuffers = &cmd
-	};
-
-	VK_CHECK(vkQueueSubmit(m_device->GetGraphicsQueue(), 1, &submitInfo, VK_NULL_HANDLE), "Placement submit failed");
-	vkQueueWaitIdle(m_device->GetGraphicsQueue());
-	vkFreeCommandBuffers(device, m_frames[0].commandPool, 1, &cmd);
-
-	// read back
-	const GPUInstance* out = static_cast<const GPUInstance*>(outputBuffer.map());
-	const uint32_t* counts = static_cast<const uint32_t*>(countsBuffer.map());
-
-	std::vector<GPUInstance> placed;
-	for (uint32_t asset = 0; asset < assetCount; ++asset)
-	{
-		uint32_t n = std::min(counts[asset], scatter[asset].capacity);
-		placed.insert(placed.end(), out + scatter[asset].firstSlot, out + scatter[asset].firstSlot + n);
-		std::printf("asset %u: %u passed, capacity %u\n", asset, counts[asset], scatter[asset].capacity);
-	}
-	return placed;
+	m_scatterAssets = std::move(scatter);
+	kScatterAssetCount = static_cast<uint32_t>(m_scatterAssets.size());
+	GenerateScatterPoints();
+	return {};
 }
 
 /*

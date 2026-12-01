@@ -199,7 +199,8 @@ void Device::createLogicalDevice()
 		{
 			.multiDrawIndirect = VK_TRUE,
 			.drawIndirectFirstInstance = VK_TRUE,
-			.samplerAnisotropy = VK_TRUE // sharpens textures viewed at steep angles
+			.samplerAnisotropy = VK_TRUE, // sharpens textures viewed at steep angles
+			.shaderStorageImageExtendedFormats = VK_TRUE,
 		}
 	};
 
