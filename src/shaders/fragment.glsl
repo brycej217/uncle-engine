@@ -246,34 +246,41 @@ void main()
 
     vec3 Lo = vec3(0.0);
 
+    float sunShadow = 1.0;
     // directional sun (shadowed)
     {
         vec3 L = -normalize(pc.frame.sunDir);
-        float shadow = SunShadow(inWorldPos, geoN, L);
+        sunShadow = SunShadow(inWorldPos, geoN, L);
 
         // micro-shadowing (Chan, "Material Advances in Call of Duty: WWII"): AO also blocks direct
         // light in crevices facing away from the sun
         float NdotL = abs(dot(N, L));
-        shadow *= clamp(NdotL + 2.0 * ao * ao - 1.0, 0.0, 1.0);
-        Lo += shadow * CalculateLight(N, V, L, pc.frame.sunColor, baseColor.rgb, roughness, metallic, F0);
+        sunShadow *= clamp(NdotL + 2.0 * ao * ao - 1.0, 0.0, 1.0);
+        Lo += sunShadow * CalculateLight(N, V, L, pc.frame.sunColor, baseColor.rgb, roughness, metallic, F0);
     }
 
-    // environment mapping
-    float NdotV = max(dot(N, V), 1e-4);
-    vec3  R     = reflect(-V, N);
+    vec3 color = Lo; // direct sun only
 
-    vec3 F     = FresnelSchlickRoughness(NdotV, F0, roughness);
-    vec3 kdIBL = (vec3(1.0) - F) * (1.0 - metallic);
+    // environment lighting
+    const bool ENV_LIGHTING = true;
+    const float SHADOW_AMBIENT = 0.4;
+    if (ENV_LIGHTING)
+    {
+        float NdotV = max(dot(N, V), 1e-4);
+        vec3  R = reflect(-V, N);
 
-    vec3 irradiance = SampleEnvironment(N, max(pc.frame.envMaxLod - 1.0, 0.0));
-    vec3 diffuseIBL = kdIBL * irradiance * baseColor.rgb;
+        vec3 F = FresnelSchlickRoughness(NdotV, F0, roughness);
+        vec3 kdIBL = (vec3(1.0) - F) * (1.0 - metallic);
 
-    vec3 prefiltered = min(SampleEnvironment(R, roughness * pc.frame.envMaxLod), vec3(64.0)); // clamp sun fireflies
-    vec2 envBRDF     = EnvBRDFApprox(roughness, NdotV);
-    vec3 specularIBL = prefiltered * (F0 * envBRDF.x + envBRDF.y);
+        vec3 irradiance = SampleEnvironment(N, max(pc.frame.envMaxLod - 1.0, 0.0));
+        vec3 diffuseIBL = kdIBL * irradiance * baseColor.rgb;
 
-    // ambient light is blocked in crevices; direct sun is handled by the shadow map
-    vec3 color = (diffuseIBL + specularIBL) * ao + Lo;
+        vec3 prefiltered = min(SampleEnvironment(R, roughness * pc.frame.envMaxLod), vec3(64.0));
+        vec2 envBRDF = EnvBRDFApprox(roughness, NdotV);
+        vec3 specularIBL = prefiltered * (F0 * envBRDF.x + envBRDF.y);
+
+        color = (diffuseIBL + specularIBL) * ao * mix(SHADOW_AMBIENT, 1.0, sunShadow) + Lo;
+    }
 
     // haze over distance (in HDR, before tonemapping)
     color = ApplyFog(color, inWorldPos);

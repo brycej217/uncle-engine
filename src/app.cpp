@@ -95,57 +95,149 @@ std::vector<ScatterAsset> App::loadScatterRules()
 {
 	std::vector<ScatterAsset> scatter;
 
-	Handle<Model> rocks = m_assets.Load(kAssetRoot + "rock.glb");
-	m_scene.AddScatter(rocks, ScatterAsset
+	const float kRockSpacing = 100.0f;
+	const float kRockRange = 2500.0f;
+	const float kRockScale = 1.5f;
+	const float kRockScaleFactor = 2.0f;
+	
+	Handle<Model> rock1 = m_assets.Load(kAssetRoot + "terrain/rock1.glb");
+	m_scene.AddScatter(rock1, ScatterAsset
 		{
 			.slopeBand = { 0.10f, 0.20f, 0.70f, 0.85f },
 			.heightBand = { -1.0f, -0.99f, 0.5f, 0.7f },
-			.spacing = 25.0f,
-			.range = 1500.0f,
-			.scaleMin = 5.0f,
-			.scaleMax = 18.0f,
+			.spacing = kRockSpacing,
+			.range = kRockRange,
+			.scaleMin = kRockScale,
+			.scaleMax = kRockScale * kRockScaleFactor,
 			.alignToNormal = 0.8f,
 			.sink = 0.5f,
-			.seed = 11,
+			.seed = 119,
 		}, scatter);
 
-	Handle<Model> tree = m_assets.Load(kAssetRoot + "tree_small_02_4k/tree_small_02_4k.gltf");
+	Handle<Model> rock2 = m_assets.Load(kAssetRoot + "terrain/rock2.glb");
+	m_scene.AddScatter(rock2, ScatterAsset
+		{
+			.slopeBand = { -1.0f, -0.99f, 0.06f, 0.13f },
+			.heightBand = { -1.0f, -0.99f, 0.5f, 0.7f },
+			.spacing = kRockSpacing,
+			.range = kRockRange,
+			.scaleMin = kRockScale,
+			.scaleMax = kRockScale * kRockScaleFactor,
+			.alignToNormal = 0.8f,
+			.sink = 0.5f,
+			.seed = 116,
+		}, scatter);
+
+	Handle<Model> rock3 = m_assets.Load(kAssetRoot + "terrain/rock_pile1.glb");
+	m_scene.AddScatter(rock3, ScatterAsset
+		{
+			.slopeBand = { -1.0f, -0.99f, 0.06f, 0.13f },
+			.heightBand = { -1.0f, -0.99f, 0.5f, 0.7f },
+			.spacing = kRockSpacing,
+			.range = kRockRange,
+			.scaleMin = kRockScale,
+			.scaleMax = kRockScale * kRockScaleFactor,
+			.alignToNormal = 0.8f,
+			.sink = 0.5f,
+			.seed = 114,
+		}, scatter);
+
+	Handle<Model> rock4 = m_assets.Load(kAssetRoot + "terrain/rock_pile2.glb");
+	m_scene.AddScatter(rock4, ScatterAsset
+		{
+			.slopeBand = { 0.10f, 0.20f, 0.70f, 0.85f },
+			.heightBand = { -1.0f, -0.99f, 0.5f, 0.7f },
+			.spacing = kRockSpacing,
+			.range = kRockRange,
+			.scaleMin = kRockScale,
+			.scaleMax = kRockScale * kRockScaleFactor,
+			.alignToNormal = 0.8f,
+			.sink = 0.5f,
+			.seed = 111,
+		}, scatter);
+
+	const float kTreeSpacing = 55.0f;
+	const float kTreeRange = 5000.0f;
+
+	Handle<Model> tree = m_assets.Load(kAssetRoot + "terrain/fir_tree.glb");
 	m_scene.AddScatter(tree, ScatterAsset
 		{
 			.slopeBand = { -1.0f, -0.99f, 0.06f, 0.13f },
 			.heightBand = { -1.0f, -0.99f, 0.55f, 0.56f },
-			.spacing = 120.0f,
-			.range = 2500.0f,
-			.scaleMin = 12.0f,
-			.scaleMax = 30.0f,
+			.spacing = kTreeSpacing,
+			.range = kTreeRange,
+			.scaleMin = 5.0f,
+			.scaleMax = 12.0f,
 			.alignToNormal = 0.0f,
 			.sink = 0.05f,
 			.seed = 22,
 		}, scatter);
 
-	Handle<Model> trunk = m_assets.Load(kAssetRoot + "dead_tree_trunk_4k/dead_tree_trunk_4k.gltf");
-	m_scene.AddScatter(trunk, ScatterAsset
+	Handle<Model> tree2 = m_assets.Load(kAssetRoot + "terrain/fir_tree2.glb");
+	m_scene.AddScatter(tree2, ScatterAsset
 		{
 			.slopeBand = { -1.0f, -0.99f, 0.06f, 0.13f },
-			.heightBand = { -1.0f, -0.99f, 0.55f, 0.6f },
-			.spacing = 20.0f,
-			.range = 1500.0f,
+			.heightBand = { -1.0f, -0.99f, 0.55f, 0.56f },
+			.spacing = kTreeSpacing,
+			.range = kTreeRange,
 			.scaleMin = 5.0f,
-			.scaleMax = 18.0f,
-			.alignToNormal = 0.5f,
+			.scaleMax = 12.0f,
+			.alignToNormal = 0.0f,
 			.sink = 0.05f,
 			.seed = 33,
 		}, scatter);
 
-	Handle<Model> grass = m_assets.Load(kAssetRoot + "terrain_local/grass1.glb");
+	Handle<Model> nobleFir = m_assets.Load(kAssetRoot + "terrain/noble_fir_tree.glb");
+	m_scene.AddScatter(nobleFir, ScatterAsset
+		{
+			.slopeBand = { -1.0f, -0.99f, 0.06f, 0.13f },
+			.heightBand = { -1.0f, -0.99f, 0.55f, 0.56f },
+			.spacing = kTreeSpacing,
+			.range = kTreeRange,
+			.scaleMin = 5.0f,
+			.scaleMax = 12.0f,
+			.alignToNormal = 0.0f,
+			.sink = 0.05f,
+			.seed = 44,
+		}, scatter);
+
+	Handle<Model> dead = m_assets.Load(kAssetRoot + "terrain/dead.glb");
+	m_scene.AddScatter(dead, ScatterAsset
+		{
+			.slopeBand = { -1.0f, -0.99f, 0.06f, 0.13f },
+			.heightBand = { -1.0f, -0.99f, 0.55f, 0.56f },
+			.spacing = kTreeSpacing * 3,
+			.range = kTreeRange,
+			.scaleMin = 12.0f,
+			.scaleMax = 15.0f,
+			.alignToNormal = 0.0f,
+			.sink = 0.05f,
+			.seed = 55,
+		}, scatter);
+
+	Handle<Model> dead2 = m_assets.Load(kAssetRoot + "terrain/dead2.glb");
+	m_scene.AddScatter(dead2, ScatterAsset
+		{
+			.slopeBand = { -1.0f, -0.99f, 0.06f, 0.13f },
+			.heightBand = { -1.0f, -0.99f, 0.55f, 0.56f },
+			.spacing = kTreeSpacing * 3,
+			.range = kTreeRange,
+			.scaleMin = 12.0f,
+			.scaleMax = 15.0f,
+			.alignToNormal = 0.0f,
+			.sink = 0.05f,
+			.seed = 66,
+		}, scatter);
+
+	Handle<Model> grass = m_assets.Load(kAssetRoot + "terrain/fern_grass.glb");
 	m_scene.AddScatter(grass, ScatterAsset
 		{
 			.slopeBand = { -1.0f, -0.99f, 0.15f, 0.25f },
 			.heightBand = { -1.0f, -0.99f, 0.35f, 0.45f },
-			.spacing = 3.0f,
-			.range = 200.0f,
-			.scaleMin = 1.8f,
-			.scaleMax = 3.8f,
+			.spacing = 7.5f,
+			.range = 500.0f,
+			.scaleMin = 1.0f,
+			.scaleMax = 1.2f,
 			.alignToNormal = 0.3f,
 			.sink = 0.05f,
 			.seed = 202,
@@ -158,7 +250,7 @@ std::vector<ScatterAsset> App::loadScatterRules()
 // load hdr sky and set variables in renderer
 void App::loadEnvironment()
 {
-	Handle<GPUTexture> env = m_assets.LoadEnvironment(kAssetRoot + "sky.hdr");
+	Handle<GPUTexture> env = m_assets.LoadEnvironment(kAssetRoot + "sky2.hdr");
 	m_renderer.SetEnvironment(env.index, float(m_assets.EnvironmentMapMipLevels() - 1));
 }
 

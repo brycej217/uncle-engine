@@ -80,7 +80,7 @@ struct ScatterPushConstants
 static_assert(sizeof(ScatterPushConstants) == 56);
 
 
-static constexpr glm::vec3 kLodDistances{ 60.0f, 200.0f, 600.0f };
+static constexpr glm::vec3 kLodDistances{ 2000.0f, 6000.0f, 10000.0f };
 
 enum Binding
 {
