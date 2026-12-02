@@ -188,7 +188,7 @@ private:
 	// shadow mapping
 	static constexpr uint32_t kShadowMapSize = 4096;
 	static constexpr float kShadowDepth = 4000.0f;
-	static constexpr float kShadowDistance = 1000.0f;  // shadows stop this far from the camera
+	static constexpr float kShadowDistance = 4000.0f;  // shadows stop this far from the camera
 	float m_shadowRadius = 0.0f;
 
 	Image m_shadowMap;

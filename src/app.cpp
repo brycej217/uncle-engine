@@ -156,22 +156,22 @@ std::vector<ScatterAsset> App::loadScatterRules()
 			.seed = 111,
 		}, scatter);
 
-	const float kTreeSpacing = 55.0f;
-	const float kTreeRange = 5000.0f;
+	const float kTreeSpacing = 60.0f;
+	const float kTreeRange = 10000.0f;
 
 	Handle<Model> tree = m_assets.Load(kAssetRoot + "terrain/fir_tree.glb");
 	m_scene.AddScatter(tree, ScatterAsset
-		{
-			.slopeBand = { -1.0f, -0.99f, 0.06f, 0.13f },
-			.heightBand = { -1.0f, -0.99f, 0.55f, 0.56f },
-			.spacing = kTreeSpacing,
-			.range = kTreeRange,
-			.scaleMin = 5.0f,
-			.scaleMax = 12.0f,
-			.alignToNormal = 0.0f,
-			.sink = 0.05f,
-			.seed = 22,
-		}, scatter);
+	{
+		.slopeBand = { -1.0f, -0.99f, 0.06f, 0.13f },
+		.heightBand = { -1.0f, -0.99f, 0.55f, 0.56f },
+		.spacing = kTreeSpacing,
+		.range = kTreeRange,
+		.scaleMin = 5.0f,
+		.scaleMax = 12.0f,
+		.alignToNormal = 0.0f,
+		.sink = 0.05f,
+		.seed = 22,
+	}, scatter);
 
 	Handle<Model> tree2 = m_assets.Load(kAssetRoot + "terrain/fir_tree2.glb");
 	m_scene.AddScatter(tree2, ScatterAsset
@@ -260,10 +260,11 @@ void App::loadTerrainMaterial()
 	const std::string root = kAssetRoot + "terrain/";
 	TerrainLayer sand = m_assets.LoadTerrainLayer(root + "sandy_gravel_4k.gltf", 4.0f);
 	TerrainLayer grass = m_assets.LoadTerrainLayer(root + "rocky_terrain_02_4k.gltf", 3.0f);
-	TerrainLayer rock = m_assets.LoadTerrainLayer(root + "dark_rock_02_4k.gltf", 8.0f);
+	TerrainLayer dirt = m_assets.LoadTerrainLayer(root + "sparse_grass_4k.gltf", 3.0f);
+	TerrainLayer rock = m_assets.LoadTerrainLayer(root + "seaside_rock_4k.gltf", 8.0f);
 	TerrainLayer snow = m_assets.LoadTerrainLayer(root + "snow_02_4k.gltf", 6.0f);
 
-	m_assets.SetTerrainMaterial(TerrainMaterial{ { sand, grass, sand, rock, snow } });
+	m_assets.SetTerrainMaterial(TerrainMaterial{ { dirt, grass, snow, rock, snow } });
 }
 
 // build terrain on GPU and allocate scatter asset slots

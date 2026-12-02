@@ -7,6 +7,7 @@
 #include <glm/gtc/matrix_access.hpp>
 
 #include "utils.h"
+#include "stb_image_write.h"
 
 namespace
 {
@@ -62,7 +63,7 @@ void Renderer::Update(Camera* camera, float deltaTime)
 	float aspectRatio = static_cast<float>(extent.width) / static_cast<float>(extent.height);
 
 	m_uniforms.view = camera->GetViewMatrix();
-	m_uniforms.proj = camera->GetProjectionMatrix(aspectRatio, 0.1f, 15000.0f);
+	m_uniforms.proj = camera->GetProjectionMatrix(aspectRatio, 0.1f, 25000.0f);
 	m_uniforms.cameraPos = camera->GetPosition();
 	m_uniforms.time = m_currentFrame; // TODO fix
 

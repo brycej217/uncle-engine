@@ -27,7 +27,7 @@ layout(push_constant, scalar) uniform CullPushConstants
     float maxDistance;
     uint instanceCount; 
     uint planeMask;
-    vec3 lodDistances; // switch to lod 1, 2, 3 beyond these distances (metres)
+    vec3 lodDistances; // switch to lod 1, 2, 3 beyond these distances (meters)
     uint lodBias; // added to the chosen level (shadow pass uses 1)
 } pc;
 

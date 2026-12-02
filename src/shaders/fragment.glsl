@@ -20,58 +20,64 @@ vec4 SampleTexture(uint index, vec2 uv)
 }
 
 const float TERRAIN_MAX_HEIGHT = 1200.0; // match kAmplitude
-const float UV_WORLD_SIZE = 6.0;   // metres per 1.0 of the terrain mesh's uv: MUST match terrain::kUvWorldSize
+const float UV_WORLD_SIZE = 6.0;
 
-// layer slots in pc.terrain (order must match TerrainMaterial on the C++ side)
+// layer slots in pc.terrain
 const uint SAND = 0u, GRASS = 1u, DIRT = 2u, ROCK = 3u, SNOW = 4u, LAYERS = 5u;
 
-// which layers belong here: one weight per layer from altitude and slope (weights sum to 1)
-void TerrainWeights(vec3 p, vec3 geoN, out float w[5])
+float Hash12(vec2 p)
 {
-    float h     = clamp(p.y / TERRAIN_MAX_HEIGHT, 0.0, 1.0); // 0 = valley floor, 1 = peak
-    float slope = 1.0 - geoN.y;                              // 0 = flat, 1 = vertical
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
 
-    float rock = max(smoothstep(0.25, 0.45, slope),          // cliffs at any height
-                     smoothstep(0.45, 0.60, h));             // bare rock high up
-    float soft = 1.0 - rock;                                 // what's left for the soft layers
+float ValueNoise(vec2 p)
+{
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(Hash12(i), Hash12(i + vec2(1, 0)), u.x),
+        mix(Hash12(i + vec2(0, 1)), Hash12(i + vec2(1, 1)), u.x), u.y);
+}
 
-    w[SAND]  = (1.0 - smoothstep(0.02, 0.06, h)) * soft;
-    w[GRASS] = smoothstep(0.02, 0.06, h) * (1.0 - smoothstep(0.30, 0.40, h)) * soft;
-    w[DIRT]  = smoothstep(0.30, 0.40, h) * soft;
-    w[ROCK]  = rock;
+// which layers belong here
+uint TerrainLayerAt(vec3 p, vec3 geoN)
+{
+    float big = ValueNoise(p.xz / 150.0) - 0.5;
+    float fine = ValueNoise(p.xz / 6.0) - 0.5;
 
-    // snow high up, only where flat enough to settle
-    float snow = smoothstep(0.70, 0.78, h) * (1.0 - smoothstep(0.35, 0.55, slope));
-    for (uint i = 0u; i < 4u; ++i) w[i] *= 1.0 - snow;
-    w[SNOW] = snow;
+    float h = p.y / TERRAIN_MAX_HEIGHT + big * 0.08;
+    float slope = 1.0 - geoN.y + big * 0.08 + fine * 0.15;
+
+    if (h > 0.74 && slope < 0.45) return SNOW; // high up and flat enough to settle
+    if (slope > 0.35 || h > 0.52) return ROCK; // cliffs, bare rock high up
+    if (h > 0.35) return DIRT;
+    if (h > 0.04) return GRASS;
+    return SAND;
 }
 
 // one terrain layer at the mesh's uv
 void SampleLayer(TerrainLayer L, vec2 uv, out vec3 albedo, out vec2 bump, out float rough, out float ao)
 {
-    uv *= UV_WORLD_SIZE / L.tiling;                          // mesh uv -> this layer's repeats
+    uv *= UV_WORLD_SIZE / L.tiling; // mesh uv to layer repeats
 
     albedo = SampleTexture(L.albedo, uv).rgb;
 
-    bump = SampleTexture(L.normal, uv).xy * 2.0 - 1.0;       // tangent-space tilt
+    bump = SampleTexture(L.normal, uv).xy * 2.0 - 1.0; // tangent-space tilt
     if ((L.packing & LAYER_NORMAL_DX) != 0u) bump.y = -bump.y;
 
-    vec3 t = SampleTexture(L.arm, uv).rgb;                   // ARM (R = ao, G = rough) or roughness-only
+    vec3 t = SampleTexture(L.arm, uv).rgb;
     bool roughOnly = (L.packing & LAYER_ROUGH_ONLY) != 0u;
     rough = roughOnly ? t.r : t.g;
-    ao    = roughOnly ? 1.0 : t.r;
+    ao = roughOnly ? 1.0 : t.r;
 }
-
-// ============================================================================
-// lighting
-// ============================================================================
 
 // D: distribution of microfacets aligned with the half vector H
 float DistributionGGX(float NdotH, float roughness)
 {
-    float a  = roughness * roughness;
+    float a = roughness * roughness;
     float a2 = a * a;
-    float d  = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
     return a2 / (PI * d * d);
 }
 
@@ -91,7 +97,7 @@ vec3 FresnelSchlick(float cosTheta, vec3 F0)
     return F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0);
 }
 
-// Fresnel for ambient light: rough surfaces get less of the bright rim
+// Fresnel for ambient light, rough surfaces get less light
 vec3 FresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness)
 {
     return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(1.0 - cosTheta, 5.0);
@@ -99,14 +105,14 @@ vec3 FresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness)
 
 vec2 EnvBRDFApprox(float roughness, float NdotV)
 {
-    const vec4 c0 = vec4(-1.0, -0.0275, -0.572,  0.022);
-    const vec4 c1 = vec4( 1.0,  0.0425,  1.04,  -0.04);
-    vec4  r    = roughness * c0 + c1;
+    const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+    const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+    vec4  r = roughness * c0 + c1;
     float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
     return vec2(-1.04, 1.04) * a004 + r.zw;
 }
 
-// fraction of sunlight reaching worldPos: 1 = lit, 0 = fully shadowed
+// fraction of sunlight reaching worldPos
 float SunShadow(vec3 worldPos, vec3 geoN, vec3 L)
 {
     // push the lookup point off the surface
@@ -114,8 +120,8 @@ float SunShadow(vec3 worldPos, vec3 geoN, vec3 L)
     vec3 p = worldPos + geoN * pc.frame.shadowNormalOffset * (1.0 - NdotL + 0.1);
 
     vec4 clip = pc.frame.lightViewProj * vec4(p, 1.0);
-    vec3 ndc  = clip.xyz / clip.w;
-    vec2 uv   = ndc.xy * 0.5 + 0.5;
+    vec3 ndc = clip.xyz / clip.w;
+    vec2 uv = ndc.xy * 0.5 + 0.5;
 
     // outside the shadow box: treat as lit
     if (ndc.z > 1.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
@@ -153,23 +159,22 @@ vec3 CalculateLight(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 baseColor, float
     return (kd * baseColor / PI + specular) * radiance * NdotL;
 }
 
-// Specular anti-aliasing (Tokuyoshi & Kaplanyan; Filament's "normal filtering"): where the normal
-// changes quickly across a pixel, widen the highlight so tiny sun reflections don't flicker
+// Specular anti-aliasing
 float SpecularAntiAlias(vec3 N, float roughness)
 {
-    vec3  du       = dFdx(N), dv = dFdy(N);
+    vec3  du = dFdx(N), dv = dFdy(N);
     float variance = 0.25 * (dot(du, du) + dot(dv, dv));
-    float kernel   = min(2.0 * variance, 0.18);
-    float a        = roughness * roughness;                 // perceptual -> GGX alpha
-    return sqrt(sqrt(clamp(a * a + kernel, 0.0, 1.0)));     // back to perceptual
+    float kernel = min(2.0 * variance, 0.18);
+    float a = roughness * roughness;
+    return sqrt(sqrt(clamp(a * a + kernel, 0.0, 1.0)));
 }
 
-const float FOG_DENSITY = 0.00003;   // per metre: higher = thicker haze
+const float FOG_DENSITY = 0.00000; // per meter
 
 vec3 ApplyFog(vec3 color, vec3 worldPos)
 {
-    vec3  d   = worldPos - pc.frame.cameraPos;
-    float fog = 1.0 - exp(-length(d) * FOG_DENSITY);                   // 0 up close → 1 far away
+    vec3  d = worldPos - pc.frame.cameraPos;
+    float fog = 1.0 - exp(-length(d) * FOG_DENSITY);
     vec3  sky = SampleEnvironment(vec3(d.x, max(d.y, 0.0), d.z), 4.0); // blurred sky colour in that direction
     return mix(color, sky, fog);
 }
@@ -177,83 +182,66 @@ vec3 ApplyFog(vec3 color, vec3 worldPos)
 void main()
 {
     GPUMaterial material = pc.materials.m[inMaterial];
-    vec3 geoN = normalize(inNormal); // geometric normal: used for slope, shadow offset
+    vec3 geoN = normalize(inNormal); // geometric normal
 
     vec4  baseColor = vec4(1.0);
     float roughness = 1.0;
-    float metallic  = 0.0;
-    float ao        = 1.0;
-    vec3  N         = geoN;
+    float metallic = 0.0;
+    float ao = 1.0;
+    vec3  N = geoN;
 
     if ((material.flags & MATERIAL_TERRAIN) != 0u)
     {
-        // terrain: every layer sampled with the mesh uv, blended by its weight
-        float w[5];
-        TerrainWeights(inWorldPos, geoN, w);
+        uint layer = TerrainLayerAt(inWorldPos, geoN);
 
-        vec3 albedo = vec3(0.0);
-        vec2 bump   = vec2(0.0);
-        roughness = 0.0;
-        ao        = 0.0;
-
-        for (uint i = 0u; i < LAYERS; ++i)
-        {
-            vec3 a; vec2 b; float r, o;
-            SampleLayer(pc.terrain.l[i], inUv, a, b, r, o);
-            if (i == GRASS) a *= vec3(0.55, 0.65, 0.35); // darker, richer green
-
-            albedo    += a * w[i];
-            bump      += b * w[i];
-            roughness += r * w[i];
-            ao        += o * w[i];
-        }
+        vec3 albedo; vec2 bump;
+        SampleLayer(pc.terrain.l[layer], inUv, albedo, bump, roughness, ao);
+        if (layer == SNOW || layer == DIRT) { albedo = vec3(1.0); bump = vec2(0.0); }
 
         baseColor = vec4(albedo, 1.0);
-        roughness = max(roughness, 0.3);                            // natural ground is never mirror-like
-        N = normalize(vec3(bump.x + geoN.x, geoN.y, bump.y + geoN.z)); // uv runs along world x/z
+        roughness = max(roughness, 0.3); // natural ground is never mirror-like
+        N = normalize(vec3(bump.x + geoN.x, geoN.y, bump.y + geoN.z));
     }
     else
     {
-        // regular meshes: material textures through the mesh's own uvs
         if (material.diffuseTexture != NO_TEXTURE)
         {
             baseColor = SampleTexture(material.diffuseTexture, inUv);
-            if (baseColor.a < 0.5) discard; // alpha cutout: grass blades, leaves
+            if (baseColor.a < 0.5) discard; // alpha cutout
         }
 
         if (material.roughnessTexture != NO_TEXTURE)
         {
             vec3 mr = SampleTexture(material.roughnessTexture, inUv).rgb;
             roughness = mr.g;
-            metallic  = mr.b;
+            metallic = mr.b;
         }
 
         if (material.normalTexture != NO_TEXTURE)
         {
-            vec3 tangentNormal = SampleTexture(material.normalTexture, inUv).xyz * 2.0 - 1.0; // [0,1] -> [-1,1]
+            vec3 tangentNormal = SampleTexture(material.normalTexture, inUv).xyz * 2.0 - 1.0;
 
             // re-orthogonalize
             vec3 T = normalize(inTangent.xyz - N * dot(N, inTangent.xyz));
-            vec3 B = cross(N, T) * inTangent.w; // w restores handedness for mirrored UVs
+            vec3 B = cross(N, T) * inTangent.w;
             N = normalize(mat3(T, B, N) * tangentNormal);
         }
     }
 
     roughness = max(SpecularAntiAlias(N, roughness), 0.04);
 
-    vec3 V  = normalize(pc.frame.cameraPos - inWorldPos);
-    vec3 F0 = mix(vec3(0.04), baseColor.rgb, metallic); // dielectrics 4%, metals tint by base color
+    vec3 V = normalize(pc.frame.cameraPos - inWorldPos);
+    vec3 F0 = mix(vec3(0.04), baseColor.rgb, metallic);
 
     vec3 Lo = vec3(0.0);
 
     float sunShadow = 1.0;
-    // directional sun (shadowed)
+
+    // directional sun
     {
         vec3 L = -normalize(pc.frame.sunDir);
         sunShadow = SunShadow(inWorldPos, geoN, L);
 
-        // micro-shadowing (Chan, "Material Advances in Call of Duty: WWII"): AO also blocks direct
-        // light in crevices facing away from the sun
         float NdotL = abs(dot(N, L));
         sunShadow *= clamp(NdotL + 2.0 * ao * ao - 1.0, 0.0, 1.0);
         Lo += sunShadow * CalculateLight(N, V, L, pc.frame.sunColor, baseColor.rgb, roughness, metallic, F0);
@@ -282,7 +270,7 @@ void main()
         color = (diffuseIBL + specularIBL) * ao * mix(SHADOW_AMBIENT, 1.0, sunShadow) + Lo;
     }
 
-    // haze over distance (in HDR, before tonemapping)
+    // haze over distance
     color = ApplyFog(color, inWorldPos);
 
     // tonemapping

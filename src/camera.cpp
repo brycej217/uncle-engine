@@ -139,7 +139,7 @@ void Camera::processScroll(float yOffset)
 {
 	constexpr float kScrollFactor = 1.2f; // speed multiplier per notch
 	constexpr float kMinSpeed = 0.5f;
-	constexpr float kMaxSpeed = 500.0f;
+	constexpr float kMaxSpeed = 1500.0f;
 
 	movementSpeed *= std::pow(kScrollFactor, yOffset); // pow handles fractional trackpad offsets smoothly
 	movementSpeed = std::clamp(movementSpeed, kMinSpeed, kMaxSpeed);
